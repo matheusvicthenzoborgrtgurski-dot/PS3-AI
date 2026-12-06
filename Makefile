@@ -1,79 +1,37 @@
 .SUFFIXES:
 
 ifeq ($(strip $(PSL1GHT)),)
-$(error "PSL1GHT must be set in the environment.")
+$(error "Please set PSL1GHT to your installed PS3 SDK directory.")
 endif
 
-include $(PSL1GHT)/host/ppu.mk
-
-TARGET      := PS3-AI
-BUILD       := build
-SOURCE      := source
-INCLUDE     := include
-DATA        := data
-LIBS        := -lio -lsysutil
-
+PREFIX      := ppu
+TARGET      := PS3-AI.self
 TITLE       := PS3 AI - Retro Assistant
 APPID       := PS3AI0001
 CONTENTID   := UP0001-$(APPID)_00-0000000000000000
-PKGFILES    := release
 
-CFLAGS      += -O2 -Wall -Wextra -std=gnu99
-CXXFLAGS    += -O2 -Wall -Wextra
+CC          := $(PREFIX)-gcc
+LD          := $(PREFIX)-gcc
 
-ifneq ($(BUILD),$(notdir $(CURDIR)))
+CFLAGS      := -Wall -Wextra -O2 -std=gnu99 -I$(PSL1GHT)/ppu/include -Iinclude
+LDFLAGS     := -L$(PSL1GHT)/ppu/lib -lio -lsysutil -lm
 
-export OUTPUT   := $(CURDIR)/$(TARGET)
-export VPATH    := $(foreach dir,$(SOURCE),$(CURDIR)/$(dir)) \
-                   $(foreach dir,$(DATA),$(CURDIR)/$(dir))
-export BUILDDIR := $(CURDIR)/$(BUILD)
-export DEPSDIR  := $(BUILDDIR)
+MAKE_SELF   := make_self_npdrm
 
-CFILES      := $(foreach dir,$(SOURCE),$(notdir $(wildcard $(dir)/*.c)))
-CXXFILES    := $(foreach dir,$(SOURCE),$(notdir $(wildcard $(dir)/*.cpp)))
-SFILES      := $(foreach dir,$(SOURCE),$(notdir $(wildcard $(dir)/*.S)))
-BINFILES    := $(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.bin)))
-VCGFILES    := $(foreach dir,$(SOURCE),$(notdir $(wildcard $(dir)/*.vcg)))
+CFILES      := $(shell find source -name '*.c' -print)
+OFILES      := $(CFILES:.c=.o)
 
-ifeq ($(strip $(CXXFILES)),)
-export LD   := $(CC)
-else
-export LD   := $(CXX)
-endif
+.PHONY: all clean
+all: $(TARGET)
 
-export OFILES := $(CFILES:.c=.o) \
-                 $(CXXFILES:.cpp=.o) \
-                 $(SFILES:.S=.o) \
-                 $(VCGFILES:.vcg=.vcg.o) \
-                 $(BINFILES:.bin=.bin.o)
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
 
-export BINFILES := $(BINFILES:.bin=.bin.h)
-export INCLUDES := $(foreach dir,$(INCLUDE),-I$(CURDIR)/$(dir)) -I$(CURDIR)/$(BUILD)
+PS3-AI.elf: $(OFILES)
+	$(LD) $(OFILES) $(LDFLAGS) -o $@
 
-.PHONY: all clean pkg run
-all: $(BUILD)
-
-$(BUILD):
-	@[ -d $@ ] || mkdir -p $@
-	@$(MAKE) --no-print-directory -C $@ -f $(CURDIR)/Makefile
+PS3-AI.self: PS3-AI.elf
+	$(MAKE_SELF) PS3-AI.elf $@ $(CONTENTID)
 
 clean:
-	@echo "[RM] $(TARGET)"
-	@rm -rf $(BUILD) $(OUTPUT).elf $(OUTPUT).self $(OUTPUT).a $(OUTPUT)*.pkg
-
-pkg: $(BUILD) $(OUTPUT).pkg
-
-run: $(BUILD)
-	@$(PS3LOADAPP) $(OUTPUT).self
-
-else
-
-DEPENDS := $(OFILES:.o=.d)
-
-$(OUTPUT).self: $(OUTPUT).elf
-$(OUTPUT).elf: $(OFILES)
-$(OFILES): $(BINFILES)
-
--include $(DEPENDS)
-
-endif
+	rm -f $(OFILES) PS3-AI.elf PS3-AI.self
