@@ -21,28 +21,28 @@ int main(int argc, const char *argv[])
     (void)argc;
     (void)argv;
 
-    printf("PS3-AI Alpha 0.1 starting...\\n");
+    printf("PS3-AI Alpha 0.1 starting...\n");
 
     if (sysRegisterCallback(EVENT_SLOT0, system_event_handler, NULL) != 0) {
-        printf("PS3-AI: callback registration failed.\\n");
+        printf("PS3-AI: callback registration failed.\n");
         return 1;
     }
 
     if (controller_init() != 0) {
-        printf("PS3-AI: controller initialization failed.\\n");
+        printf("PS3-AI: controller initialization failed.\n");
         sysUnregisterCallback(EVENT_SLOT0);
         return 1;
     }
 
-    printf("PS3-AI: DualShock 3 input ready.\\n");
-    printf("PS3-AI: renderer is the next development stage.\\n");
+    printf("PS3-AI: DualShock 3 input ready.\n");
+    printf("PS3-AI: renderer is the next development stage.\n");
 
     while (!g_exit_requested) {
         u32 buttons = controller_read();
         u32 pressed = buttons & ~previous_buttons;
 
         if (pressed & PS3AI_BTN_START)
-            printf("PS3-AI: START pressed.\\n");
+            printf("PS3-AI: START pressed.\n");
 
         previous_buttons = buttons;
         sysCheckCallback();
@@ -50,6 +50,6 @@ int main(int argc, const char *argv[])
 
     controller_shutdown();
     sysUnregisterCallback(EVENT_SLOT0);
-    printf("PS3-AI: returning to XMB.\\n");
+    printf("PS3-AI: returning to XMB.\n");
     return 0;
 }
