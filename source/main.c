@@ -24,7 +24,9 @@ int main(int argc, const char *argv[])
     ps3ai_chat chat;
     ps3ai_mouse_state mouse;
     u32 previous_buttons = 0;
-    int mouse_ready;\n    int keyboard_ready;\n    int keyboard_send = 0;
+    int mouse_ready;
+    int keyboard_ready;
+    int keyboard_send = 0;
     int dirty = 1;
     const char *status = "X: ENVIAR   O: SAIR   CIMA/BAIXO: HISTORICO";
 
@@ -50,7 +52,8 @@ int main(int argc, const char *argv[])
         return 3;
     }
 
-    mouse_ready = (mouse_input_init() == 0);\n    keyboard_ready = (keyboard_input_init() == 0);
+    mouse_ready = (mouse_input_init() == 0);
+    keyboard_ready = (keyboard_input_init() == 0);
     rsx_renderer_draw_chat(&chat, status);
     dirty = 0;
 
@@ -58,7 +61,16 @@ int main(int argc, const char *argv[])
         u32 buttons = controller_read();
         u32 pressed = buttons & ~previous_buttons;
 
-        if (keyboard_ready) {\n            keyboard_input_poll(&chat, &keyboard_send);\n            if (keyboard_send && chat_send_input(&chat)) {\n                chat_add_message(&chat, PS3AI_CHAT_SYSTEM,\n                                 "Mensagem recebida localmente. A IA sera conectada depois.");\n                dirty = 1;\n            } else if (chat.input_length) {\n                dirty = 1;\n            }\n        }\n\n        if (pressed & PS3AI_BTN_BACK) {
+        if (keyboard_ready) {
+            if (keyboard_input_poll(&chat, &keyboard_send)) dirty = 1;
+            if (keyboard_send && chat_send_input(&chat)) {
+                chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
+                                 "Mensagem recebida localmente. A IA sera conectada depois.");
+                dirty = 1;
+            }
+        }
+
+        if (pressed & PS3AI_BTN_BACK) {
             g_exit_requested = 1;
         } else if (pressed & PS3AI_BTN_UP) {
             chat_scroll_up(&chat, 1);
@@ -95,6 +107,8 @@ int main(int argc, const char *argv[])
         usleep(16000);
     }
 
+    if (keyboard_ready)
+        keyboard_input_shutdown();
     if (mouse_ready)
         mouse_input_shutdown();
     rsx_renderer_shutdown();
