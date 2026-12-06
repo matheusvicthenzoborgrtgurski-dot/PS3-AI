@@ -28,7 +28,7 @@ int main(int argc, const char *argv[])
     int keyboard_ready;
     int keyboard_send = 0;
     int dirty = 1;
-    const char *status = "X: ENVIAR   O: SAIR   CIMA/BAIXO: HISTORICO";
+    const char *status = "USB: DIGITAR/ENTER   X: ENVIAR   O: SAIR";
 
     (void)argc;
     (void)argv;
