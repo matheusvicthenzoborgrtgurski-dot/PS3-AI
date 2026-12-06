@@ -1,0 +1,10 @@
+/build/
+/release/
+*.elf
+*.self
+*.pkg
+*.o
+*.d
+*.map
+*.log
+.DS_Store
