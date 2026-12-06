@@ -14,8 +14,8 @@ int controller_init(void)
 
 u32 controller_read(void)
 {
-    PadInfo info;
-    PadData data;
+    padInfo info;
+    padData data;
     u32 buttons = 0;
     int i;
 
