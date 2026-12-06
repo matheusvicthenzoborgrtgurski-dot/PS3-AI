@@ -8,3 +8,7 @@
 *.map
 *.log
 .DS_Store
+
+# Local bridge secrets
+.env
+bridge/.env
