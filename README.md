@@ -44,6 +44,15 @@ A primeira versão será um homebrew comum iniciado pela XMB. Ela terá:
 
 Ações que alteram o estado do console, como desligar ou reiniciar, deverão pedir confirmação antes da execução.
 
+## Recursos adicionados na base Alpha
+
+- Menu principal com seis áreas.
+- Máquina de estados para navegação pelo controle.
+- Respostas locais iniciais em português (módulo de assistente offline).
+- Catálogo de comandos com confirmação visual modelada.
+- Ações de desligar/reiniciar ainda não são executadas nesta etapa; a confirmação é apenas uma etapa de interface.
+- Áreas de música, sistema e configurações reservadas para implementação.
+
 ## Próximas etapas
 
 1. Validar toolchain, bibliotecas e APIs reais do PSL1GHT.
