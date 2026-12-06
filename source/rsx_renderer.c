@@ -1,0 +1,346 @@
+#include "rsx_renderer.h"
+
+#include <malloc.h>
+#include <string.h>
+#include <unistd.h>
+#include <sysutil/video.h>
+#include <rsx/rsx.h>
+#include <rsx/gcm_sys.h>
+
+#define RSX_CB_SIZE (0x100000)
+#define RSX_HOST_SIZE (32 * 1024 * 1024)
+#define RSX_BUFFER_COUNT 2
+#define CURSOR_SIZE 12
+
+typedef struct {
+    u32 *pixels;
+    u32 offset;
+    u32 id;
+} frame_buffer;
+
+static gcmContextData *g_context;
+static void *g_host_memory;
+static frame_buffer g_buffers[RSX_BUFFER_COUNT];
+static u32 g_width, g_height, g_pitch;
+static u32 g_next_buffer;
+static int g_ready;
+static int g_cursor_visible;
+static s32 g_cursor_x, g_cursor_y;
+static u32 g_cursor_saved[RSX_BUFFER_COUNT][CURSOR_SIZE * CURSOR_SIZE];
+static s32 g_cursor_saved_x[RSX_BUFFER_COUNT];
+static s32 g_cursor_saved_y[RSX_BUFFER_COUNT];
+static int g_cursor_saved_valid[RSX_BUFFER_COUNT];
+
+static u32 rgb(u8 r, u8 g, u8 b)
+{
+    return ((u32)r << 16) | ((u32)g << 8) | (u32)b;
+}
+
+static void fill_rect(frame_buffer *fb, s32 x, s32 y, s32 w, s32 h, u32 color)
+{
+    s32 yy, xx;
+    if (!fb || !fb->pixels || w <= 0 || h <= 0) return;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > (s32)g_width) w = (s32)g_width - x;
+    if (y + h > (s32)g_height) h = (s32)g_height - y;
+    if (w <= 0 || h <= 0) return;
+    for (yy = y; yy < y + h; ++yy) {
+        u32 *row = fb->pixels + (u32)yy * g_width + (u32)x;
+        for (xx = 0; xx < w; ++xx) row[xx] = color;
+    }
+}
+
+/* Compact hand-authored 5x7 uppercase font. One byte stores each row. */
+static const u8 *glyph(char c)
+{
+    static const u8 blank[7] = {0,0,0,0,0,0,0};
+    static const u8 letters[36][7] = {
+        {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30},
+        {14,17,16,16,16,17,14}, {30,17,17,17,17,17,30},
+        {31,16,16,30,16,16,31}, {31,16,16,30,16,16,16},
+        {14,17,16,23,17,17,15}, {17,17,17,31,17,17,17},
+        {14,4,4,4,4,4,14}, {7,2,2,2,18,18,12},
+        {17,18,20,24,20,18,17}, {16,16,16,16,16,16,31},
+        {17,27,21,21,17,17,17}, {17,25,21,19,17,17,17},
+        {14,17,17,17,17,17,14}, {30,17,17,30,16,16,16},
+        {14,17,17,17,21,18,13}, {30,17,17,30,20,18,17},
+        {15,16,16,14,1,1,30}, {31,4,4,4,4,4,4},
+        {17,17,17,17,17,17,14}, {17,17,17,17,17,10,4},
+        {17,17,17,21,21,21,10}, {17,17,10,4,10,17,17},
+        {17,17,10,4,4,4,4}, {31,1,2,4,8,16,31},
+        {14,17,19,21,25,17,14}, {4,12,4,4,4,4,14},
+        {14,17,1,2,4,8,31}, {30,1,1,14,1,1,30},
+        {2,6,10,18,31,2,2}, {31,16,16,30,1,1,30},
+        {14,16,16,30,17,17,14}, {31,1,2,4,8,8,8},
+        {14,17,17,14,17,17,14}, {14,17,17,15,1,1,14}
+    };
+    if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
+    if (c >= 'A' && c <= 'Z') return letters[c - 'A'];
+    if (c >= '0' && c <= '9') return letters[26 + c - '0'];
+    return blank;
+}
+
+static void draw_char(frame_buffer *fb, s32 x, s32 y, char c, u32 color, s32 scale)
+{
+    const u8 *rows = glyph(c);
+    s32 row, col, dx, dy;
+    if (c == ' ') return;
+    for (row = 0; row < 7; ++row) {
+        for (col = 0; col < 5; ++col) {
+            if (rows[row] & (1u << (4 - col))) {
+                for (dy = 0; dy < scale; ++dy)
+                    for (dx = 0; dx < scale; ++dx)
+                        fill_rect(fb, x + col * scale + dx,
+                                  y + row * scale + dy, 1, 1, color);
+            }
+        }
+    }
+}
+
+static void draw_text(frame_buffer *fb, s32 x, s32 y, const char *text, u32 color, s32 scale)
+{
+    s32 start_x = x;
+    if (!text) return;
+    while (*text) {
+        if (*text == '\n') {
+            x = start_x;
+            y += 10 * scale;
+        } else if (*text == '\t') {
+            x += 24 * scale;
+        } else {
+            draw_char(fb, x, y, *text, color, scale);
+            x += 6 * scale;
+        }
+        text++;
+        if (x > (s32)g_width - 8 * scale) break;
+    }
+}
+
+static void draw_cursor_on(frame_buffer *fb, u32 index)
+{
+    s32 x = g_cursor_x, y = g_cursor_y;
+    s32 xx, yy, k = 0;
+    if (!fb || !fb->pixels || !g_cursor_visible) return;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x > (s32)g_width - CURSOR_SIZE) x = (s32)g_width - CURSOR_SIZE;
+    if (y > (s32)g_height - CURSOR_SIZE) y = (s32)g_height - CURSOR_SIZE;
+
+    g_cursor_saved_x[index] = x;
+    g_cursor_saved_y[index] = y;
+    for (yy = 0; yy < CURSOR_SIZE; ++yy)
+        for (xx = 0; xx < CURSOR_SIZE; ++xx)
+            g_cursor_saved[index][k++] =
+                fb->pixels[(u32)(y + yy) * g_width + (u32)(x + xx)];
+    g_cursor_saved_valid[index] = 1;
+
+    /* Small white pointer with a dark outline; no allocation or asset rebuild. */
+    for (yy = 0; yy < 10; ++yy) {
+        s32 edge = yy / 2;
+        for (xx = 0; xx <= edge; ++xx) {
+            u32 color = (xx == 0 || xx == edge || yy == 9) ?
+                rgb(10, 14, 28) : rgb(235, 245, 255);
+            fill_rect(fb, x + xx, y + yy, 1, 1, color);
+        }
+    }
+}
+
+static void restore_cursor_on(frame_buffer *fb, u32 index)
+{
+    s32 xx, yy, k = 0;
+    if (!fb || !fb->pixels || !g_cursor_saved_valid[index]) return;
+    for (yy = 0; yy < CURSOR_SIZE; ++yy)
+        for (xx = 0; xx < CURSOR_SIZE; ++xx)
+            fb->pixels[(u32)(g_cursor_saved_y[index] + yy) * g_width +
+                       (u32)(g_cursor_saved_x[index] + xx)] =
+                g_cursor_saved[index][k++];
+    g_cursor_saved_valid[index] = 0;
+}
+
+static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char *status)
+{
+    u32 i, count;
+    s32 scale = g_width >= 1200 ? 2 : 1;
+    s32 margin = (s32)(28 * scale);
+    s32 header_h = (s32)(62 * scale);
+    s32 composer_h = (s32)(76 * scale);
+    s32 line_h = (s32)(34 * scale);
+    s32 y;
+    const u32 bg = rgb(8, 13, 29);
+    const u32 panel = rgb(17, 25, 48);
+    const u32 panel2 = rgb(23, 34, 61);
+    const u32 accent = rgb(71, 164, 222);
+    const u32 white = rgb(232, 240, 250);
+    const u32 muted = rgb(139, 158, 184);
+
+    fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
+    fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
+    fill_rect(fb, margin, header_h - 3, (s32)g_width - margin * 2, 3, accent);
+    draw_text(fb, margin, (s32)(22 * scale), "PS3 AI  /  CONVERSA", white, scale);
+    draw_text(fb, (s32)g_width - (s32)(190 * scale),
+              (s32)(24 * scale), "OFFLINE", muted, scale);
+
+    /* Conversation area. The composer stays fixed at the bottom. */
+    fill_rect(fb, margin, header_h + margin / 2,
+              (s32)g_width - margin * 2,
+              (s32)g_height - header_h - composer_h - margin * 2, panel);
+
+    count = chat ? chat_visible_count(chat) : 0;
+    y = header_h + margin;
+    if (!count) {
+        draw_text(fb, margin * 2, y + line_h, "OLA! EU SOU A PS3 AI.", accent, scale);
+        draw_text(fb, margin * 2, y + line_h * 2, "A CONVERSA VAI APARECER AQUI.", muted, scale);
+        draw_text(fb, margin * 2, y + line_h * 3, "DIGITE UMA MENSAGEM PARA COMECAR.", muted, scale);
+    } else {
+        for (i = 0; i < count; ++i) {
+            const ps3ai_chat_message *msg = chat_visible_message(chat, i);
+            u32 color;
+            const char *label;
+            if (!msg) continue;
+            color = msg->role == PS3AI_CHAT_USER ? accent : white;
+            label = msg->role == PS3AI_CHAT_USER ? "VOCE" :
+                    (msg->role == PS3AI_CHAT_SYSTEM ? "SISTEMA" : "PS3 AI");
+            fill_rect(fb, margin * 2, y - 5 * scale,
+                      (s32)g_width - margin * 4, line_h - 4 * scale,
+                      (i & 1) ? panel : panel2);
+            draw_text(fb, margin * 2 + 10 * scale, y, label, color, scale);
+            draw_text(fb, margin * 2 + 94 * scale, y, msg->text, white, scale);
+            y += line_h;
+        }
+    }
+
+    if (chat && chat->scroll)
+        draw_text(fb, (s32)g_width - margin * 5, (s32)g_height - composer_h - margin,
+                  "ROLAGEM", muted, scale);
+
+    fill_rect(fb, 0, (s32)g_height - composer_h, (s32)g_width, composer_h, panel);
+    fill_rect(fb, margin, (s32)g_height - composer_h + 10 * scale,
+              (s32)g_width - margin * 2, composer_h - 20 * scale, panel2);
+    draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
+              chat && chat->input[0] ? chat->input : "ESCREVA SUA MENSAGEM...",
+              chat && chat->input[0] ? white : muted, scale);
+    draw_text(fb, margin, (s32)g_height - 10 * scale,
+              status ? status : "X: ENVIAR   O: SAIR   CIMA/BAIXO: HISTORICO",
+              muted, scale);
+}
+
+int rsx_renderer_init(void)
+{
+    videoState state;
+    videoResolution resolution;
+    videoConfiguration config;
+    u32 i;
+
+    if (g_ready) return 0;
+    memset(&state, 0, sizeof(state));
+    if (videoGetState(VIDEO_PRIMARY, 0, &state) != 0) return -1;
+    if (videoGetResolution(state.displayMode.resolution, &resolution) != 0) return -2;
+
+    g_width = resolution.width;
+    g_height = resolution.height;
+    g_pitch = g_width * 4;
+
+    g_host_memory = memalign(1024 * 1024, RSX_HOST_SIZE);
+    if (!g_host_memory) return -3;
+    if (rsxInit(&g_context, RSX_CB_SIZE, RSX_HOST_SIZE, g_host_memory) != 0 ||
+        !g_context) {
+        free(g_host_memory);
+        g_host_memory = 0;
+        return -4;
+    }
+
+    memset(&config, 0, sizeof(config));
+    config.resolution = state.displayMode.resolution;
+    config.format = VIDEO_BUFFER_FORMAT_XRGB;
+    config.aspect = state.displayMode.aspect;
+    config.pitch = g_pitch;
+    if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0) != 0) {
+        rsxFinish(g_context, 1);
+        free(g_host_memory);
+        g_context = 0;
+        g_host_memory = 0;
+        return -5;
+    }
+
+    gcmSetFlipMode(GCM_FLIP_VSYNC);
+    gcmResetFlipStatus();
+
+    for (i = 0; i < RSX_BUFFER_COUNT; ++i) {
+        g_buffers[i].pixels = (u32 *)rsxMemalign(64, g_height * g_pitch);
+        if (!g_buffers[i].pixels ||
+            rsxAddressToOffset(g_buffers[i].pixels, &g_buffers[i].offset) != 0 ||
+            gcmSetDisplayBuffer(i, g_buffers[i].offset, g_pitch, g_width, g_height) != 0) {
+            rsx_renderer_shutdown();
+            return -6;
+        }
+        g_buffers[i].id = i;
+        memset(g_buffers[i].pixels, 0, g_height * g_width * sizeof(u32));
+    }
+
+    g_next_buffer = 0;
+    g_ready = 1;
+    return 0;
+}
+
+void rsx_renderer_draw_chat(const ps3ai_chat *chat, const char *status)
+{
+    frame_buffer *fb;
+    u32 id;
+    if (!g_ready) return;
+    id = g_next_buffer;
+    fb = &g_buffers[id];
+
+    draw_chat_frame(fb, chat, status);
+    g_cursor_saved_valid[id] = 0;
+    draw_cursor_on(fb, id);
+
+    if (gcmSetFlip(g_context, (s32)id) == 0) {
+        rsxFlushBuffer(g_context);
+        gcmSetWaitFlip(g_context);
+        g_next_buffer = (id + 1) % RSX_BUFFER_COUNT;
+    }
+}
+
+void rsx_renderer_cursor_update(s32 x, s32 y, int visible)
+{
+    u32 i;
+    if (!g_ready) return;
+    for (i = 0; i < RSX_BUFFER_COUNT; ++i)
+        restore_cursor_on(&g_buffers[i], i);
+
+    g_cursor_x = x;
+    g_cursor_y = y;
+    g_cursor_visible = visible ? 1 : 0;
+
+    if (g_cursor_visible) {
+        for (i = 0; i < RSX_BUFFER_COUNT; ++i)
+            draw_cursor_on(&g_buffers[i], i);
+    }
+}
+
+u32 rsx_renderer_width(void) { return g_width; }
+u32 rsx_renderer_height(void) { return g_height; }
+
+void rsx_renderer_shutdown(void)
+{
+    u32 i;
+    if (g_context) {
+        gcmSetWaitFlip(g_context);
+        for (i = 0; i < RSX_BUFFER_COUNT; ++i) {
+            if (g_buffers[i].pixels) {
+                rsxFree(g_buffers[i].pixels);
+                g_buffers[i].pixels = 0;
+            }
+        }
+        rsxFinish(g_context, 1);
+        g_context = 0;
+    }
+    if (g_host_memory) {
+        free(g_host_memory);
+        g_host_memory = 0;
+    }
+    memset(g_buffers, 0, sizeof(g_buffers));
+    memset(g_cursor_saved_valid, 0, sizeof(g_cursor_saved_valid));
+    g_ready = 0;
+}
