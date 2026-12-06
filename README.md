@@ -53,12 +53,23 @@ Ações que alteram o estado do console, como desligar ou reiniciar, deverão pe
 - Ações de desligar/reiniciar ainda não são executadas nesta etapa; a confirmação é apenas uma etapa de interface.
 - Áreas de música, sistema e configurações reservadas para implementação.
 
+## Integração OpenRouter — etapa inicial
+
+- Ponte Python criada em `bridge/server.py`, usando somente a biblioteca padrão.
+- Modelo padrão: `openrouter/free` (roteador de modelos gratuitos do OpenRouter).
+- Chave da API mantida como variável de ambiente no dispositivo que executa a ponte.
+- Protocolo local: `GET /health` e `POST /chat`.
+- O cliente C do PS3 ainda precisa da camada de rede, envio do histórico e leitura da resposta.
+- A ponte precisa ser executada em um PC ou telefone na mesma rede local do PS3.
+
+Consulte `bridge/README.md` antes de iniciar o servidor. Nunca coloque a chave real no repositório ou no PKG.
+
 ## Próximas etapas
 
-1. Validar toolchain, bibliotecas e APIs reais do PSL1GHT.
-2. Criar a base compilável e a primeira tela.
-3. Adicionar navegação pelo controle.
-4. Gerar e testar o primeiro PKG no console.
-5. Só depois avançar para comandos, áudio e integração com IA.
+1. Definir em qual dispositivo será executada a ponte Python.
+2. Testar a ponte OpenRouter nesse dispositivo.
+3. Implementar e validar a comunicação HTTP no cliente PSL1GHT.
+4. Enviar o histórico do chat e exibir as respostas da IA sem bloquear a interface RSX.
+5. Testar no PS3 e tratar erros de rede/limites gratuitos.
 
 A integração profunda com a XMB e a saudação durante a inicialização ficam para uma fase posterior. A Alpha 0.1 não será um plugin residente.
