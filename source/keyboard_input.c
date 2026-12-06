@@ -66,7 +66,7 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
     }
 
     memset(&data, 0, sizeof(data));
-    if (ioKbRead((u32)g_keyboard_port, &data) != 0) return 0;
+    if (ioKbRead((u32)g_keyboard_port, &data) != 0 || data.nb_keycode <= 0) return 0;
 
     for (i = 0; i < (u32)data.nb_keycode && i < MAX_KEYCODES; ++i) {
         u16 key = data.keycode[i];
