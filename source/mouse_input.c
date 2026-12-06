@@ -32,16 +32,19 @@ int mouse_input_poll(ps3ai_mouse_state *state, u32 width, u32 height)
     if (!state || !g_mouse_ready || width == 0 || height == 0) return 0;
     memset(&info, 0, sizeof(info));
     if (ioMouseGetInfo(&info) != 0 || info.connected == 0) {
+        if (state->connected || state->buttons) changed = 1;
         state->connected = 0;
         state->pressed = 0;
         state->buttons = 0;
+        state->moved = 0;
         g_previous_buttons = 0;
-        return 0;
+        return changed;
     }
 
+    if (!state->connected) changed = 1;
     state->connected = 1;
     memset(&data, 0, sizeof(data));
-    if (ioMouseGetData(0, &data) != 0 || !data.update) return 0;
+    if (ioMouseGetData(0, &data) != 0 || !data.update) return changed;
 
     next_x = state->x + data.x_axis;
     next_y = state->y + data.y_axis;
@@ -51,13 +54,11 @@ int mouse_input_poll(ps3ai_mouse_state *state, u32 width, u32 height)
     if (next_y >= (s32)height) next_y = (s32)height - 1;
 
     next_buttons = data.buttons;
-    if (next_x != state->x || next_y != state->y) {
+    state->moved = (next_x != state->x || next_y != state->y) ? 1 : 0;
+    if (state->moved) {
         state->x = next_x;
         state->y = next_y;
-        state->moved = 1;
         changed = 1;
-    } else {
-        state->moved = 0;
     }
 
     state->pressed = (u8)(next_buttons & (u8)~g_previous_buttons);
