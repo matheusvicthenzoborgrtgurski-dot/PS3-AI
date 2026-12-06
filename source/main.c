@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <sysutil/events.h>
+#include <sysutil/sysutil.h>
 
 #include "controller.h"
 
@@ -11,7 +11,7 @@ static void system_event_handler(u64 status, u64 param, void *userdata)
     (void)param;
     (void)userdata;
 
-    if (status == EVENT_REQUEST_EXITAPP)
+    if (status == SYSUTIL_EXIT_GAME)
         g_exit_requested = 1;
 }
 
@@ -23,14 +23,14 @@ int main(int argc, const char *argv[])
 
     printf("PS3-AI Alpha 0.1 starting...\n");
 
-    if (sysRegisterCallback(EVENT_SLOT0, system_event_handler, NULL) != 0) {
+    if (sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, system_event_handler, NULL) != 0) {
         printf("PS3-AI: callback registration failed.\n");
         return 1;
     }
 
     if (controller_init() != 0) {
         printf("PS3-AI: controller initialization failed.\n");
-        sysUnregisterCallback(EVENT_SLOT0);
+        sysUtilUnregisterCallback(EVENT_SLOT0);
         return 1;
     }
 
@@ -45,7 +45,7 @@ int main(int argc, const char *argv[])
             printf("PS3-AI: START pressed.\n");
 
         previous_buttons = buttons;
-        sysCheckCallback();
+        sysUtilCheckCallback();
     }
 
     controller_shutdown();
