@@ -1,0 +1,62 @@
+name: PS3-AI Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PS3-AI
+        uses: actions/checkout@v4
+
+      - name: Checkout PS3DEV build scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ps3dev/ps3dev
+          path: ps3dev-master
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libelf-dev autoconf automake bison flex make texinfo patch wget zlib1g-dev libtool-bin bzip2 pkg-config libssl-dev
+
+      - name: Download PS3 toolchain
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TOOLCHAIN_URL="$(gh api repos/ps3dev/ps3toolchain/releases --jq '
+            map(select(.prerelease and (.draft | not)))
+            | sort_by(.published_at)
+            | reverse
+            | .[0].assets[]
+            | select(.name == "ps3dev-linux-X64.tar.gz")
+            | .browser_download_url
+          ')"
+          test -n "$TOOLCHAIN_URL"
+          curl -fsSL "$TOOLCHAIN_URL" | tar xz -C "$GITHUB_WORKSPACE"
+          echo "PS3DEV=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
+          echo "PATH=$PATH:$GITHUB_WORKSPACE/ps3dev/bin:$GITHUB_WORKSPACE/ps3dev/ppu/bin:$GITHUB_WORKSPACE/ps3dev/spu/bin" >> "$GITHUB_ENV"
+
+      - name: Install PSL1GHT
+        run: ./ps3dev-master/build-all.sh 2
+
+      - name: Compile PS3-AI
+        run: make
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: PS3-AI-alpha-0.1-build
+          path: |
+            PS3-AI.elf
+            PS3-AI.self
+          if-no-files-found: warn
