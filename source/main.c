@@ -23,14 +23,14 @@ int main(int argc, const char *argv[])
 
     printf("PS3-AI Alpha 0.1 starting...\n");
 
-    if (sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, system_event_handler, NULL) != 0) {
+    if (sysUtilRegisterCallback(SYSUTIL_SYSUTIL_EVENT_SLOT0, system_event_handler, NULL) != 0) {
         printf("PS3-AI: callback registration failed.\n");
         return 1;
     }
 
     if (controller_init() != 0) {
         printf("PS3-AI: controller initialization failed.\n");
-        sysUtilUnregisterCallback(EVENT_SLOT0);
+        sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
         return 1;
     }
 
@@ -49,7 +49,7 @@ int main(int argc, const char *argv[])
     }
 
     controller_shutdown();
-    sysUnregisterCallback(EVENT_SLOT0);
+    sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
     printf("PS3-AI: returning to XMB.\n");
     return 0;
 }
