@@ -1,4 +1,5 @@
 #include "app_state.h"
+#include "commands.h"
 
 static const char *g_menu_items[PS3AI_MENU_COUNT] = {
     "Conversar",
@@ -18,7 +19,7 @@ void app_state_init(ps3ai_app_state *state)
     state->previous_screen = PS3AI_SCREEN_HOME;
     state->selected_item = 0;
     state->selected_command = 0;
-    state->confirm_choice = 1;
+    state->confirm_choice = 0;
 }
 
 const char *app_state_menu_item(u32 index)
@@ -60,8 +61,10 @@ ps3ai_action app_state_update(ps3ai_app_state *state, u32 buttons)
         }
 
         if (buttons & PS3AI_BTN_CONFIRM) {
-            if (state->confirm_choice == 1)
+            if (state->confirm_choice == 1) {
+                state->screen = state->previous_screen;
                 return PS3AI_ACTION_COMMAND_ACCEPTED;
+            }
             state->screen = state->previous_screen;
             return PS3AI_ACTION_COMMAND_CANCELLED;
         }
@@ -75,6 +78,10 @@ ps3ai_action app_state_update(ps3ai_app_state *state, u32 buttons)
         }
         if (buttons & PS3AI_BTN_DOWN) {
             state->selected_item = (state->selected_item + 1) % PS3AI_MENU_COUNT;
+            return PS3AI_ACTION_SCREEN_CHANGED;
+        }
+        if (buttons & PS3AI_BTN_START) {
+            state->screen = PS3AI_SCREEN_SETTINGS;
             return PS3AI_ACTION_SCREEN_CHANGED;
         }
         if (buttons & PS3AI_BTN_CONFIRM) {
@@ -99,12 +106,24 @@ ps3ai_action app_state_update(ps3ai_app_state *state, u32 buttons)
     if (state->screen == PS3AI_SCREEN_CHAT && (buttons & PS3AI_BTN_SELECT))
         return PS3AI_ACTION_CHAT_CLEARED;
 
-    if (state->screen == PS3AI_SCREEN_COMMANDS && (buttons & PS3AI_BTN_CONFIRM)) {
-        state->selected_command = 0;
-        state->previous_screen = state->screen;
-        state->screen = PS3AI_SCREEN_CONFIRM;
-        state->confirm_choice = 0;
-        return PS3AI_ACTION_COMMAND_CONFIRM;
+    if (state->screen == PS3AI_SCREEN_COMMANDS) {
+        if (buttons & PS3AI_BTN_UP) {
+            state->selected_command = (state->selected_command + PS3AI_CMD_COUNT - 1) % PS3AI_CMD_COUNT;
+            return PS3AI_ACTION_SCREEN_CHANGED;
+        }
+        if (buttons & PS3AI_BTN_DOWN) {
+            state->selected_command = (state->selected_command + 1) % PS3AI_CMD_COUNT;
+            return PS3AI_ACTION_SCREEN_CHANGED;
+        }
+        if (buttons & PS3AI_BTN_CONFIRM) {
+            if (commands_requires_confirmation((ps3ai_command)state->selected_command)) {
+                state->previous_screen = state->screen;
+                state->screen = PS3AI_SCREEN_CONFIRM;
+                state->confirm_choice = 0;
+                return PS3AI_ACTION_COMMAND_CONFIRM;
+            }
+            return PS3AI_ACTION_COMMAND_INFO;
+        }
     }
 
     return PS3AI_ACTION_NONE;
