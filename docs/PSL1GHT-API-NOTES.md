@@ -1,26 +1,27 @@
 # PSL1GHT API validation notes
 
-This document records APIs checked against the upstream `ps3dev/PSL1GHT` sample sources. It is not a substitute for compiling with the exact toolchain used by the project.
+The current source was checked against the upstream `ps3dev/PSL1GHT` public headers and samples. These notes intentionally describe the current header names, not older aliases that appear in some historical sample code.
 
-## Confirmed sample patterns
+## Controller input
 
-- The upstream `samples/input/padtest` sample includes `<io/pad.h>` and uses `PadInfo`, `PadData`, `ioPadInit(7)`, `ioPadGetInfo`, `ioPadGetData`, and `ioPadEnd`.
-- The upstream `samples/input/camera` sample includes `<sysutil/events.h>` and uses `sysRegisterCallback`, `sysCheckCallback`, and `sysUnregisterCallback` to handle the XMB exit request.
-- Current upstream sample Makefiles include `$(PSL1GHT)/host/ppu.mk`, define `TARGET`, `SOURCE`, `INCLUDE`, `LIBS`, `TITLE`, `APPID`, and `CONTENTID`, then build with `make` and `make pkg`.
+The current upstream header `ppu/include/io/pad.h` defines the types `padInfo` and `padData`, plus the button fields used by this project: `BTN_UP`, `BTN_DOWN`, `BTN_LEFT`, `BTN_RIGHT`, `BTN_CROSS`, `BTN_CIRCLE`, `BTN_START`, `BTN_SELECT`, `BTN_L1`, and `BTN_R1`.
 
-## Current code scope
+The controller module uses `ioPadInit`, `ioPadGetInfo`, `ioPadGetData`, and `ioPadEnd` from that header.
 
-`source/controller.c` implements the verified controller polling pattern. `source/main.c` registers the system callback and keeps the main loop responsive to callbacks.
+## System events and XMB exit
 
-## Not yet implemented
+The current upstream header `ppu/include/sysutil/sysutil.h` defines `sysUtilRegisterCallback`, `sysUtilCheckCallback`, and `sysUtilUnregisterCallback`, along with `SYSUTIL_EVENT_SLOT0` and `SYSUTIL_EXIT_GAME`.
 
-- RSX renderer and XMB-inspired layout.
-- Font rendering. We will select a supported renderer after validating its API and build dependencies; we will not enlarge bitmap fonts.
-- Audio, networking, AI bridge, system power commands, and resident XMB integration.
+The main loop checks system callbacks continuously and exits its loop when the system sends `SYSUTIL_EXIT_GAME`, then unregisters the callback and releases controller input.
+
+## Build conventions
+
+Current upstream sample Makefiles include `$(PSL1GHT)/host/ppu.mk`, define `TARGET`, `SOURCE`, `INCLUDE`, `LIBS`, `TITLE`, `APPID`, and `CONTENTID`, then use `make` / `make pkg`.
 
 ## Upstream references
 
-- PSL1GHT README: https://github.com/ps3dev/PSL1GHT
+- PSL1GHT repository: https://github.com/ps3dev/PSL1GHT
+- Controller header: https://github.com/ps3dev/PSL1GHT/blob/master/ppu/include/io/pad.h
+- System utility header: https://github.com/ps3dev/PSL1GHT/blob/master/ppu/include/sysutil/sysutil.h
 - Controller sample: https://github.com/ps3dev/PSL1GHT/tree/master/samples/input/padtest
-- XMB exit callback example: https://github.com/ps3dev/PSL1GHT/tree/master/samples/input/camera
 - Current sample Makefile: https://github.com/ps3dev/PSL1GHT/blob/master/samples/input/camera/Makefile
