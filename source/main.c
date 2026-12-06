@@ -95,6 +95,15 @@ int main(int argc, const char *argv[])
             mouse_input_poll(&mouse, rsx_renderer_width(),
                              rsx_renderer_height())) {
             rsx_renderer_cursor_update(mouse.x, mouse.y, mouse.connected);
+            /* Left click inside the fixed composer submits typed text. */
+            if ((mouse.pressed & 1u) &&
+                mouse.y >= (s32)rsx_renderer_height() - 100) {
+                if (chat_send_input(&chat)) {
+                    chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
+                                     "Mensagem recebida localmente. A IA sera conectada depois.");
+                    dirty = 1;
+                }
+            }
         }
 
         if (dirty) {
