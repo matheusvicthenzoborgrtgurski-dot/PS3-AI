@@ -23,7 +23,7 @@ int main(int argc, const char *argv[])
 
     printf("PS3-AI Alpha 0.1 starting...\n");
 
-    if (sysUtilRegisterCallback(SYSUTIL_SYSUTIL_EVENT_SLOT0, system_event_handler, NULL) != 0) {
+    if (sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, system_event_handler, NULL) != 0) {
         printf("PS3-AI: callback registration failed.\n");
         return 1;
     }
