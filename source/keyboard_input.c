@@ -36,17 +36,18 @@ int keyboard_input_init(void)
     return 0;
 }
 
-void keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
+int keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
 {
     KbInfo info;
     KbData data;
     u32 i;
+    int changed = 0;
 
     if (send_requested) *send_requested = 0;
-    if (!chat || !g_keyboard_ready) return;
+    if (!chat || !g_keyboard_ready) return 0;
 
     memset(&info, 0, sizeof(info));
-    if (ioKbGetInfo(&info) != 0) return;
+    if (ioKbGetInfo(&info) != 0) return 0;
 
     if (g_keyboard_port < 0 ||
         (u32)g_keyboard_port >= MAX_KEYBOARDS ||
@@ -61,11 +62,11 @@ void keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
                 break;
             }
         }
-        return;
+        return 0;
     }
 
     memset(&data, 0, sizeof(data));
-    if (ioKbRead((u32)g_keyboard_port, &data) != 0) return;
+    if (ioKbRead((u32)g_keyboard_port, &data) != 0) return 0;
 
     for (i = 0; i < (u32)data.nb_keycode && i < MAX_KEYCODES; ++i) {
         u16 key = data.keycode[i];
@@ -73,14 +74,15 @@ void keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
         if (key == '\r' || key == '\n') {
             if (send_requested) *send_requested = 1;
         } else if (key == '\b' || key == 0x7f) {
-            chat_input_backspace(chat);
+            if (chat->input_length) { chat_input_backspace(chat); changed = 1; }
         } else if (key >= 32 && key <= 126) {
             char character[2];
             character[0] = (char)key;
             character[1] = '\0';
-            chat_input_append(chat, character);
+            if (chat_input_append(chat, character)) changed = 1;
         }
     }
+    return changed;
 }
 
 void keyboard_input_shutdown(void)
