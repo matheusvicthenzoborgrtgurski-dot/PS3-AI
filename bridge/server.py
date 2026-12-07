@@ -47,7 +47,7 @@ SEARCH_HINTS = (
     "final do ano", "fim do ano", "neste ano", "este ano", "neste final",
     "no momento", "em 2026", "em 2025",
     "homebrew", "homebrews", "ps3 hen", "ps3 cfw", "webman", "multiman",
-    "github", "gemini", "repositorio", "repositório", "codigo fonte", "código fonte",
+    "github", "repositorio", "repositório", "codigo fonte", "código fonte",
     "irisman", "brewology", "firmware do ps3", "desbloqueio do ps3"
 )
 
@@ -79,7 +79,7 @@ class BrewologyParser(HTMLParser):
 
     def handle_data(self, data):
         if self.current is not None:
-            value = re.sub(r"\\s+", " ", data).strip()
+            value = re.sub(r"\s+", " ", data).strip()
             if value:
                 self.current["title"] = (self.current["title"] + " " + value).strip()
 
@@ -572,15 +572,15 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if search_results:
             update_knowledge(search_results)
         if stored_results:
-            context += "\\n\\n[BASE LOCAL - fontes consultadas anteriormente; confirme a atualidade]\\n"
+            context += "\n\n[BASE LOCAL - fontes consultadas anteriormente; confirme a atualidade]\n"
             for index, item in enumerate(stored_results, 1):
                 context += (
                     str(index) + ". [" + item.get("source", "Web") + "] "
-                    + item.get("title", "") + "\\n"
-                    + item.get("url", "") + "\\n"
-                    + item.get("snippet", "") + "\\n"
+                    + item.get("title", "") + "\n"
+                    + item.get("url", "") + "\n"
+                    + item.get("snippet", "") + "\n"
                 )
-            context += "Estas fontes foram guardadas de consultas anteriores; use a data da consulta atual para validar se ainda são recentes.\\n"
+            context += "Estas fontes foram guardadas de consultas anteriores; use a data da consulta atual para validar se ainda são recentes.\n"
 
         safe_messages[0]["content"] = SYSTEM_PROMPT + context
 
