@@ -101,8 +101,8 @@ def search_web(question):
     seen = set()
     for item in parser.items:
         url = item.get("url", "").strip()
-        title = re.sub(r"\\s+", " ", item.get("title", "")).strip()
-        snippet = re.sub(r"\\s+", " ", item.get("snippet", "")).strip()
+        title = re.sub(r"\s+", " ", item.get("title", "")).strip()
+        snippet = re.sub(r"\s+", " ", item.get("snippet", "")).strip()
         if not url.startswith(("http://", "https://")) or url in seen or not title:
             continue
         seen.add(url)
