@@ -208,9 +208,9 @@ int main(void)
                     s32 chat_x = margin;
                     s32 chat_y = 12 * scale;
                     s32 chat_w = 84 * scale;
-                    s32 start_y = 76 * scale;
-                    s32 card_h = 56 * scale;
-                    s32 gap = 5 * scale;
+                    s32 start_y = 88 * scale;
+                    s32 card_h = 76 * scale;
+                    s32 gap = 10 * scale;
                     int i;
                     if (g_mouse.x >= chat_x && g_mouse.x < chat_x + chat_w &&
                         g_mouse.y >= chat_y && g_mouse.y < chat_y + 32 * scale) {
