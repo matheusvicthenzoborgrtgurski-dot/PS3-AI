@@ -96,6 +96,7 @@ int main(int argc, const char *argv[])
 
     while (!g_exit_requested) {
         u32 buttons = controller_read();
+        u32 pressed = buttons & ~previous_buttons;
 
         if (keyboard_ready) {
             if (keyboard_input_poll(&chat, &keyboard_send)) dirty = 1;
@@ -105,20 +106,20 @@ int main(int argc, const char *argv[])
             }
         }
 
-        if (buttons & PS3AI_BTN_BACK) {
+        if (pressed & PS3AI_BTN_BACK) {
             g_exit_requested = 1;
-        } else if (buttons & PS3AI_BTN_UP) {
+        } else if (pressed & PS3AI_BTN_UP) {
             chat_scroll_up(&chat, 1);
             dirty = 1;
-        } else if (buttons & PS3AI_BTN_DOWN) {
+        } else if (pressed & PS3AI_BTN_DOWN) {
             chat_scroll_down(&chat, 1);
             dirty = 1;
-        } else if (buttons & PS3AI_BTN_SELECT) {
+        } else if (pressed & PS3AI_BTN_SELECT) {
             chat_clear(&chat);
             chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
                              "Historico limpo.");
             dirty = 1;
-        } else if (buttons & PS3AI_BTN_CONFIRM) {
+        } else if (pressed & PS3AI_BTN_CONFIRM) {
             submit_message(&chat, bridge_ready, &dirty);
         }
 
@@ -142,7 +143,6 @@ int main(int argc, const char *argv[])
         }
 
         previous_buttons = buttons;
-        (void)previous_buttons;
         sysUtilCheckCallback();
         usleep(16000);
     }
