@@ -120,6 +120,102 @@ static int extract_reply(const char *json, char *out, size_t cap)
     return used ? 0 : -1;
 }
 
+
+static int plugin_http_request(const char *method, const char *path,
+                               const char *body, char *out, size_t out_size)
+{
+    int fd, status = 0, request_length;
+    struct sockaddr_in address;
+    char request[4096], response[8192];
+    const char *body_text = body ? body : "";
+    size_t received = 0;
+    char *body_start;
+
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -1;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons(BRIDGE_PORT);
+    address.sin_addr.s_addr = inet_addr(BRIDGE_HOST);
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+        close(fd);
+        return -2;
+    }
+    request_length = snprintf(request, sizeof(request),
+        "%s %s HTTP/1.0\r\nHost: " BRIDGE_HOST ":8765\r\n"
+        "Content-Type: application/json; charset=utf-8\r\n"
+        "X-PS3AI-Token: %s\r\nContent-Length: %lu\r\n"
+        "Connection: close\r\n\r\n%s",
+        method, path, g_token, (unsigned long)strlen(body_text), body_text);
+    if (request_length <= 0 || (size_t)request_length >= sizeof(request) ||
+        send_all(fd, request, (size_t)request_length) != 0) {
+        close(fd);
+        return -3;
+    }
+    while (received + 1 < sizeof(response)) {
+        ssize_t n = recv(fd, response + received,
+                         sizeof(response) - received - 1, 0);
+        if (n <= 0) break;
+        received += (size_t)n;
+    }
+    close(fd);
+    response[received] = '\0';
+    if (!received || sscanf(response, "HTTP/%*s %d", &status) != 1)
+        return -4;
+    body_start = strstr(response, "\r\n\r\n");
+    if (!body_start || status != 200) return -5;
+    body_start += 4;
+    if (out && out_size) {
+        strncpy(out, body_start, out_size - 1);
+        out[out_size - 1] = '\0';
+    }
+    return 0;
+}
+
+static void parse_plugin_states(const char *json, int enabled[3])
+{
+    static const char *ids[3] = {"web_search", "github", "brewology"};
+    int i;
+    for (i = 0; i < 3; ++i) {
+        const char *p = strstr(json, ids[i]);
+        const char *end = p ? strchr(p, '}') : NULL;
+        const char *flag = p ? strstr(p, "\"enabled\"") : NULL;
+        enabled[i] = 0;
+        if (flag && (!end || flag < end)) {
+            flag = strchr(flag, ':');
+            if (flag) {
+                ++flag;
+                while (*flag == ' ' || *flag == '\t') ++flag;
+                enabled[i] = strncmp(flag, "true", 4) == 0;
+            }
+        }
+    }
+}
+
+int bridge_client_plugins(int enabled[3])
+{
+    char response[4096];
+    if (!enabled || plugin_http_request("GET", "/plugins", NULL,
+                                        response, sizeof(response)) != 0)
+        return -1;
+    parse_plugin_states(response, enabled);
+    return 0;
+}
+
+int bridge_client_plugin_toggle(int index, int enabled, int states[3])
+{
+    static const char *ids[3] = {"web_search", "github", "brewology"};
+    char body[128], response[4096];
+    if (index < 0 || index >= 3 || !states) return -1;
+    snprintf(body, sizeof(body), "{\"id\":\"%s\",\"enabled\":%s}",
+             ids[index], enabled ? "true" : "false");
+    if (plugin_http_request("POST", "/plugins/toggle", body,
+                            response, sizeof(response)) != 0)
+        return -2;
+    parse_plugin_states(response, states);
+    return 0;
+}
+
 static int perform_request(void)
 {
     int fd = -1;
