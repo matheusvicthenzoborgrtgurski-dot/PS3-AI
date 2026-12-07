@@ -240,7 +240,7 @@ int bridge_client_music_library(ps3ai_music_track *tracks, size_t capacity,
 
     line = response;
     while (*line && count < capacity && count < PS3AI_MUSIC_MAX_TRACKS) {
-        char *fields[4];
+        char *fields[5];
         char *cursor;
         int field;
         next = strchr(line, '\n');
@@ -251,14 +251,14 @@ int bridge_client_music_library(ps3ai_music_track *tracks, size_t capacity,
         }
         cursor = line;
         fields[0] = cursor;
-        for (field = 1; field < 4; ++field) {
+        for (field = 1; field < 5; ++field) {
             char *tab = strchr(cursor, '\t');
             if (!tab) break;
             *tab = '\0';
             cursor = tab + 1;
             fields[field] = cursor;
         }
-        if (field == 4 && fields[0][0] && fields[1][0]) {
+        if (field >= 4 && fields[0][0] && fields[1][0]) {
             music_copy_field(tracks[count].video_id,
                              sizeof(tracks[count].video_id),
                              fields[0], strlen(fields[0]));
@@ -269,6 +269,8 @@ int bridge_client_music_library(ps3ai_music_track *tracks, size_t capacity,
                              sizeof(tracks[count].artist),
                              fields[2], strlen(fields[2]));
             tracks[count].duration_seconds = atoi(fields[3]);
+            tracks[count].kind[0] = (field >= 5 && fields[4][0]) ? fields[4][0] : 'M';
+            tracks[count].kind[1] = '\0';
             ++count;
         }
         if (!next) break;
