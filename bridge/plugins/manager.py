@@ -22,9 +22,9 @@ _BUILTINS = [
      "description": "Consulta lançamentos e páginas de homebrew para PS3.",
      "kind": "bridge", "enabled": True, "available": True},
     {"id": "youtube_music", "name": "YouTube Music",
-     "description": "Plugin externo do DeepPlay/DeepWater; não é um plugin Python da PS3-AI.",
+     "description": "Plugin externo; arquivo e compatibilidade ainda precisam ser analisados.",
      "kind": "external", "enabled": False, "available": False,
-     "status": "incompatible", "requires": "DeepWater 00.61+"}
+     "status": "not_tested"}
 ]
 
 
