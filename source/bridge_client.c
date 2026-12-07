@@ -1,0 +1,258 @@
+#include "bridge_client.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <net/net.h>
+#include <net/socket.h>
+#include <sys/thread.h>
+
+#define BRIDGE_HOST "192.168.1.102"
+#define BRIDGE_PORT 8765
+#define TOKEN_FILE "/dev_hdd0/game/PS3AI0001/USRDIR/ps3ai.cfg"
+#define TOKEN_SIZE 256
+#define REQUEST_SIZE 4096
+#define RESPONSE_SIZE 16384
+#define THREAD_STACK (64 * 1024)
+
+static char g_token[TOKEN_SIZE];
+static char g_message[1024];
+static char g_reply[RESPONSE_SIZE];
+static volatile int g_state;
+static int g_net_ready;
+static int g_thread_valid;
+static sys_ppu_thread_t g_thread;
+
+static int send_all(int fd, const char *data, size_t length)
+{
+    size_t sent = 0;
+    while (sent < length) {
+        ssize_t n = send(fd, data + sent, length - sent, 0);
+        if (n <= 0) return -1;
+        sent += (size_t)n;
+    }
+    return 0;
+}
+
+static int json_escape(const char *src, char *dst, size_t cap)
+{
+    size_t used = 0;
+    while (*src) {
+        unsigned char c = (unsigned char)*src++;
+        const char *escape = NULL;
+        char pair[3];
+        if (c == '"' || c == '\\') {
+            pair[0] = '\\'; pair[1] = (char)c; pair[2] = '\0';
+            escape = pair;
+        } else if (c == '\n') escape = "\\n";
+        else if (c == '\r') escape = "\\r";
+        else if (c == '\t') escape = "\\t";
+        if (escape) {
+            size_t n = strlen(escape);
+            if (used + n >= cap) return -1;
+            memcpy(dst + used, escape, n); used += n;
+        } else {
+            if (used + 1 >= cap) return -1;
+            dst[used++] = (char)c;
+        }
+    }
+    if (used >= cap) return -1;
+    dst[used] = '\0';
+    return (int)used;
+}
+
+static int extract_reply(const char *json, char *out, size_t cap)
+{
+    const char *p = strstr(json, "\"reply\"");
+    size_t used = 0;
+    if (!p || !out || cap == 0) return -1;
+    p = strchr(p, ':');
+    if (!p) return -1;
+    while (*++p == ' ' || *p == '\t') {}
+    if (*p++ != '"') return -1;
+
+    while (*p && *p != '"') {
+        unsigned char c = (unsigned char)*p++;
+        if (c == '\\') {
+            c = (unsigned char)*p++;
+            if (!c) return -1;
+            if (c == 'n') c = '\n';
+            else if (c == 'r') c = '\r';
+            else if (c == 't') c = '\t';
+            else if (c == 'b' || c == 'f') c = ' ';
+            else if (c == 'u') {
+                /* Keep the response readable if a provider emits a Unicode escape. */
+                if (!p[0] || !p[1] || !p[2] || !p[3]) return -1;
+                p += 4;
+                c = '?';
+            }
+        }
+        if (used + 1 >= cap) break;
+        out[used++] = (char)c;
+    }
+    out[used] = '\0';
+    return used ? 0 : -1;
+}
+
+static int perform_request(void)
+{
+    int fd = -1;
+    struct sockaddr_in address;
+    char escaped[2048];
+    char body[REQUEST_SIZE];
+    char request[REQUEST_SIZE + 1024];
+    char response[RESPONSE_SIZE];
+    char *body_start;
+    int body_length, request_length, status = 0;
+    size_t received = 0;
+
+    if (json_escape(g_message, escaped, sizeof(escaped)) < 0)
+        return -1;
+    body_length = snprintf(body, sizeof(body),
+        "{\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}",
+        escaped);
+    if (body_length <= 0 || (size_t)body_length >= sizeof(body))
+        return -1;
+
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -2;
+
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons(BRIDGE_PORT);
+    address.sin_addr.s_addr = inet_addr(BRIDGE_HOST);
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+        close(fd);
+        return -3;
+    }
+
+    request_length = snprintf(request, sizeof(request),
+        "POST /chat HTTP/1.0\r\n"
+        "Host: " BRIDGE_HOST ":8765\r\n"
+        "Content-Type: application/json; charset=utf-8\r\n"
+        "X-PS3AI-Token: %s\r\n"
+        "Content-Length: %d\r\n"
+        "Connection: close\r\n\r\n%s",
+        g_token, body_length, body);
+    if (request_length <= 0 || (size_t)request_length >= sizeof(request) ||
+        send_all(fd, request, (size_t)request_length) != 0) {
+        close(fd);
+        return -4;
+    }
+
+    while (received + 1 < sizeof(response)) {
+        ssize_t n = recv(fd, response + received,
+                         sizeof(response) - received - 1, 0);
+        if (n <= 0) break;
+        received += (size_t)n;
+    }
+    close(fd);
+    response[received] = '\0';
+
+    if (received == 0) return -5;
+    body_start = strstr(response, "\r\n\r\n");
+    if (!body_start) return -6;
+    if (sscanf(response, "HTTP/%*s %d", &status) != 1) return -6;
+    body_start += 4;
+    if (status != 200) {
+        if (status == 401) return -7;
+        if (status == 429) return -8;
+        return -9;
+    }
+    return extract_reply(body_start, g_reply, sizeof(g_reply));
+}
+
+static void network_worker(void *arg)
+{
+    int result;
+    (void)arg;
+    result = perform_request();
+    if (result == 0) g_state = 2;
+    else {
+        switch (result) {
+            case -2: strcpy(g_reply, "Nao foi possivel criar o socket de rede."); break;
+            case -3: strcpy(g_reply, "Nao conectou ao celular. Confira Wi-Fi e IP."); break;
+            case -4: strcpy(g_reply, "Falha ao enviar a mensagem para a ponte."); break;
+            case -5: strcpy(g_reply, "A ponte nao enviou uma resposta."); break;
+            case -6: strcpy(g_reply, "Resposta HTTP invalida da ponte."); break;
+            case -7: strcpy(g_reply, "Token incorreto. Confira o arquivo ps3ai.cfg."); break;
+            case -8: strcpy(g_reply, "Limite gratuito temporario atingido. Tente mais tarde."); break;
+            default: strcpy(g_reply, "Erro na ponte ou no provedor de IA."); break;
+        }
+        g_state = 2;
+    }
+}
+
+int bridge_client_init(void)
+{
+    FILE *file;
+    size_t n;
+    if (g_net_ready) return 0;
+
+    file = fopen(TOKEN_FILE, "r");
+    if (!file) return -1;
+    if (!fgets(g_token, sizeof(g_token), file)) {
+        fclose(file);
+        return -1;
+    }
+    fclose(file);
+    n = strlen(g_token);
+    while (n && (g_token[n - 1] == '\n' || g_token[n - 1] == '\r' ||
+                 g_token[n - 1] == ' ' || g_token[n - 1] == '\t'))
+        g_token[--n] = '\0';
+    if (!n) return -1;
+
+    if (netInitialize() != 0) return -2;
+    g_net_ready = 1;
+    return 0;
+}
+
+int bridge_client_request(const char *message)
+{
+    if (!g_net_ready || !message || !message[0] || g_state != 0)
+        return -1;
+    if (strlen(message) >= sizeof(g_message)) return -1;
+    strcpy(g_message, message);
+    g_reply[0] = '\0';
+    g_state = 1;
+    if (sysThreadCreate(&g_thread, network_worker, NULL, 1500,
+                        THREAD_STACK, THREAD_JOINABLE, "ps3ai_http") != 0) {
+        g_state = 0;
+        return -1;
+    }
+    g_thread_valid = 1;
+    return 0;
+}
+
+int bridge_client_poll(char *reply, size_t reply_size)
+{
+    if (g_state != 2) return 0;
+    if (g_thread_valid) {
+        u64 retval = 0;
+        sysThreadJoin(g_thread, &retval);
+        g_thread_valid = 0;
+    }
+    if (reply && reply_size) {
+        strncpy(reply, g_reply, reply_size - 1);
+        reply[reply_size - 1] = '\0';
+    }
+    g_state = 0;
+    return 1;
+}
+
+void bridge_client_shutdown(void)
+{
+    if (g_thread_valid) {
+        u64 retval = 0;
+        sysThreadJoin(g_thread, &retval);
+        g_thread_valid = 0;
+    }
+    if (g_net_ready) {
+        netDeinitialize();
+        g_net_ready = 0;
+    }
+    memset(g_token, 0, sizeof(g_token));
+}
