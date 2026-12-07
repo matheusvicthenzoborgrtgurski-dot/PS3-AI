@@ -58,7 +58,9 @@ static void send_chat_message(int bridge_ready, char *status, size_t status_size
 
     if (!bridge_ready) {
         chat_add_message(&g_chat, PS3AI_CHAT_SYSTEM,
-                         "Bridge indisponivel. Verifique o celular e o arquivo ps3ai.cfg.");
+                         bridge_init_rc == -2 ?
+                         "A rede do PS3 nao iniciou. Confira a conexao de rede." :
+                         "A ponte nao foi inicializada. Confira a configuracao.");
         return;
     }
 
@@ -77,6 +79,7 @@ int main(void)
 {
     int rc;
     int bridge_ready = 0;
+    int bridge_init_rc = -1;
     int keyboard_ready = 0;
     int mouse_ready = 0;
     int previous_buttons = 0;
@@ -111,12 +114,14 @@ int main(void)
     if (mouse_input_init() == 0)
         mouse_ready = 1;
 
-    if (bridge_client_init() == 0) {
+    bridge_init_rc = bridge_client_init();
+    if (bridge_init_rc == 0) {
         bridge_ready = 1;
         strncpy(status, "BRIDGE PRONTA - DIGITE SUA MENSAGEM", sizeof(status) - 1);
+    } else if (bridge_init_rc == -2) {
+        strncpy(status, "ERRO AO INICIAR REDE DO PS3", sizeof(status) - 1);
     } else {
-        strncpy(status, "BRIDGE OFFLINE - CONFIRA PS3AI.CFG NO USRDIR",
-                sizeof(status) - 1);
+        strncpy(status, "BRIDGE CONFIGURACAO INDISPONIVEL", sizeof(status) - 1);
     }
     status[sizeof(status) - 1] = '\0';
 
