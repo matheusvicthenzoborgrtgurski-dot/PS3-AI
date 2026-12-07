@@ -460,11 +460,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 github_results = []
             if github_results:
                 search_results.extend(github_results)
-                context += "\\n\\n[RESULTADOS DO GITHUB - repositorios publicos]\\n"
+                context += "\n\n[RESULTADOS DO GITHUB - repositorios publicos]\n"
                 for index, item in enumerate(github_results, 1):
                     context += (
-                        str(index) + ". " + item["title"] + "\\n"
-                        + item["url"] + "\\n" + item["snippet"] + "\\n"
+                        str(index) + ". " + item["title"] + "\n"
+                        + item["url"] + "\n" + item["snippet"] + "\n"
                     )
                 context += (
                     "Os resultados do GitHub mostram repositorios, nao comprovam por si "
@@ -474,10 +474,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
         gemini_reply = consult_gemini(question, context)
         if gemini_reply:
             context += (
-                "\\n\\n[SEGUNDA ANALISE DO GEMINI - modelo "
+                "\n\n[SEGUNDA ANALISE DO GEMINI - modelo "
                 + os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
-                + "]\\n" + gemini_reply
-                + "\\nConsidere esta analise como uma segunda opiniao, "
+                + "]\n" + gemini_reply
+                + "\nConsidere esta analise como uma segunda opiniao, "
                 "compare-a com as fontes e corrija divergencias antes de responder."
             )
 
