@@ -8,6 +8,7 @@
 #include "mouse_input.h"
 #include "keyboard_input.h"
 #include "rsx_renderer.h"
+#include "bridge_client.h"
 
 static volatile int g_exit_requested;
 
@@ -19,6 +20,31 @@ static void system_event_handler(u64 status, u64 param, void *userdata)
         g_exit_requested = 1;
 }
 
+static void submit_message(ps3ai_chat *chat, int bridge_ready, int *dirty)
+{
+    char outgoing[PS3AI_CHAT_INPUT_SIZE];
+
+    if (!chat || !chat->input_length)
+        return;
+    strncpy(outgoing, chat->input, sizeof(outgoing) - 1);
+    outgoing[sizeof(outgoing) - 1] = '\0';
+
+    if (!chat_send_input(chat))
+        return;
+
+    if (!bridge_ready) {
+        chat_add_message(chat, PS3AI_CHAT_SYSTEM,
+            "Configure ps3ai.cfg no USRDIR para conectar a ponte.");
+    } else if (bridge_client_request(outgoing) != 0) {
+        chat_add_message(chat, PS3AI_CHAT_SYSTEM,
+            "Aguarde a resposta anterior antes de enviar outra mensagem.");
+    } else {
+        chat_add_message(chat, PS3AI_CHAT_SYSTEM,
+            "Conectando a PS3-AI Bridge...");
+    }
+    *dirty = 1;
+}
+
 int main(int argc, const char *argv[])
 {
     ps3ai_chat chat;
@@ -28,6 +54,8 @@ int main(int argc, const char *argv[])
     int keyboard_ready;
     int keyboard_send = 0;
     int dirty = 1;
+    int bridge_ready;
+    char network_reply[PS3AI_CHAT_MESSAGE_SIZE];
     const char *status = "USB: DIGITAR/ENTER   X: ENVIAR   O: SAIR";
 
     (void)argc;
@@ -35,20 +63,29 @@ int main(int argc, const char *argv[])
     memset(&mouse, 0, sizeof(mouse));
     chat_init(&chat);
     chat_add_message(&chat, PS3AI_CHAT_ASSISTANT,
-                     "Ola! Sou a PS3 AI. O chat local esta pronto.");
+                     "Ola! Sou a PS3 AI. Envie uma mensagem para conversar.");
+
+    bridge_ready = (bridge_client_init() == 0);
+    if (!bridge_ready)
+        chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
+            "Ponte offline ou token ausente. Consulte o guia de configuracao.");
 
     if (sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0,
-                                system_event_handler, NULL) != 0)
+                                system_event_handler, NULL) != 0) {
+        bridge_client_shutdown();
         return 1;
+    }
 
     if (controller_init() != 0) {
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
+        bridge_client_shutdown();
         return 2;
     }
 
     if (rsx_renderer_init() != 0) {
         controller_shutdown();
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
+        bridge_client_shutdown();
         return 3;
     }
 
@@ -59,51 +96,44 @@ int main(int argc, const char *argv[])
 
     while (!g_exit_requested) {
         u32 buttons = controller_read();
-        u32 pressed = buttons & ~previous_buttons;
 
         if (keyboard_ready) {
             if (keyboard_input_poll(&chat, &keyboard_send)) dirty = 1;
-            if (keyboard_send && chat_send_input(&chat)) {
-                chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
-                                 "Mensagem recebida localmente. A IA sera conectada depois.");
-                dirty = 1;
+            if (keyboard_send) {
+                submit_message(&chat, bridge_ready, &dirty);
+                keyboard_send = 0;
             }
         }
 
-        if (pressed & PS3AI_BTN_BACK) {
+        if (buttons & PS3AI_BTN_BACK) {
             g_exit_requested = 1;
-        } else if (pressed & PS3AI_BTN_UP) {
+        } else if (buttons & PS3AI_BTN_UP) {
             chat_scroll_up(&chat, 1);
             dirty = 1;
-        } else if (pressed & PS3AI_BTN_DOWN) {
+        } else if (buttons & PS3AI_BTN_DOWN) {
             chat_scroll_down(&chat, 1);
             dirty = 1;
-        } else if (pressed & PS3AI_BTN_SELECT) {
+        } else if (buttons & PS3AI_BTN_SELECT) {
             chat_clear(&chat);
             chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
-                             "Historico limpo. Aguardando mensagem.");
+                             "Historico limpo.");
             dirty = 1;
-        } else if (pressed & PS3AI_BTN_CONFIRM) {
-            if (chat_send_input(&chat)) {
-                chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
-                                 "Entrada local recebida. A resposta por IA sera conectada depois.");
-                dirty = 1;
-            }
+        } else if (buttons & PS3AI_BTN_CONFIRM) {
+            submit_message(&chat, bridge_ready, &dirty);
         }
 
         if (mouse_ready &&
             mouse_input_poll(&mouse, rsx_renderer_width(),
                              rsx_renderer_height())) {
             rsx_renderer_cursor_update(mouse.x, mouse.y, mouse.connected);
-            /* Left click inside the fixed composer submits typed text. */
             if ((mouse.pressed & 1u) &&
-                mouse.y >= (s32)rsx_renderer_height() - 100) {
-                if (chat_send_input(&chat)) {
-                    chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
-                                     "Mensagem recebida localmente. A IA sera conectada depois.");
-                    dirty = 1;
-                }
-            }
+                mouse.y >= (s32)rsx_renderer_height() - 100)
+                submit_message(&chat, bridge_ready, &dirty);
+        }
+
+        if (bridge_client_poll(network_reply, sizeof(network_reply))) {
+            chat_add_message(&chat, PS3AI_CHAT_ASSISTANT, network_reply);
+            dirty = 1;
         }
 
         if (dirty) {
@@ -112,6 +142,7 @@ int main(int argc, const char *argv[])
         }
 
         previous_buttons = buttons;
+        (void)previous_buttons;
         sysUtilCheckCallback();
         usleep(16000);
     }
@@ -120,6 +151,7 @@ int main(int argc, const char *argv[])
         keyboard_input_shutdown();
     if (mouse_ready)
         mouse_input_shutdown();
+    bridge_client_shutdown();
     rsx_renderer_shutdown();
     controller_shutdown();
     sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
