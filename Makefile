@@ -24,6 +24,7 @@ OFILES := \
     source/controller.o \
     source/keyboard_input.o \
     source/mouse_input.o \
+    source/plugin_storage.o \
     source/rsx_renderer.o
 
 CFLAGS  = -O2 -g -Wall -Wextra -std=gnu99 -mcpu=cell $(MACHDEP) $(LIBPSL1GHT_INC) -I$(PS3DEV)/portlibs/ppu/include -Iinclude
