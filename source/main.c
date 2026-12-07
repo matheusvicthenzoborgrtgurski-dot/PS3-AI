@@ -43,7 +43,7 @@ static void register_sysutil_callback(void)
     }
 }
 
-static void send_chat_message(int bridge_ready, char *status, size_t status_size)
+static void send_chat_message(int bridge_ready, int bridge_init_rc, char *status, size_t status_size)
 {
     char outgoing[PS3AI_CHAT_INPUT_SIZE];
 
@@ -189,7 +189,7 @@ int main(void)
         }
 
         if (send_requested)
-            send_chat_message(bridge_ready, status, sizeof(status));
+            send_chat_message(bridge_ready, bridge_init_rc, status, sizeof(status));
 
         if (bridge_ready && bridge_client_poll(reply, sizeof(reply))) {
             chat_add_message(&g_chat, PS3AI_CHAT_ASSISTANT, reply);
