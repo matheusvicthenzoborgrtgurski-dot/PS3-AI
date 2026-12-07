@@ -22,9 +22,9 @@ _BUILTINS = [
      "description": "Consulta lançamentos e páginas de homebrew para PS3.",
      "kind": "bridge", "enabled": True, "available": True},
     {"id": "youtube_music", "name": "YouTube Music",
-     "description": "Plugin externo; arquivo e compatibilidade ainda precisam ser analisados.",
-     "kind": "external", "enabled": False, "available": False,
-     "status": "not_tested"}
+     "description": "Biblioteca local importada; navegação de faixas no PS3-AI. Reprodução ainda não integrada.",
+     "kind": "external", "enabled": False, "available": True,
+     "status": "library_ready"}
 ]
 
 
