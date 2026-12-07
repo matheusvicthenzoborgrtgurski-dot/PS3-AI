@@ -18,8 +18,12 @@ static s32 g_sysutil_slot = -1;
 static ps3ai_chat g_chat;
 static ps3ai_mouse_state g_mouse;
 static int g_plugins_screen;
+static int g_music_screen;
 static int g_selected_plugin;
+static int g_selected_music;
 static int g_plugin_states[3] = {1, 1, 1};
+static ps3ai_music_track g_music_tracks[PS3AI_MUSIC_MAX_TRACKS];
+static size_t g_music_count;
 
 static void sysutil_callback(u64 status, u64 param, void *userdata)
 {
@@ -157,7 +161,20 @@ int main(void)
         pressed = buttons & ~((u32)previous_buttons);
         previous_buttons = (int)buttons;
 
-        if (g_plugins_screen) {
+        if (g_music_screen) {
+            if (pressed & PS3AI_BTN_BACK) {
+                g_music_screen = 0;
+                strncpy(status, "YOUTUBE MUSIC - BIBLIOTECA", sizeof(status) - 1);
+            }
+            if (g_music_count > 0 && (pressed & PS3AI_BTN_UP))
+                g_selected_music = (g_selected_music + (int)g_music_count - 1) % (int)g_music_count;
+            if (g_music_count > 0 && (pressed & PS3AI_BTN_DOWN))
+                g_selected_music = (g_selected_music + 1) % (int)g_music_count;
+            if ((pressed & PS3AI_BTN_CONFIRM) && g_music_count > 0) {
+                snprintf(status, sizeof(status), "SELECIONADA: %s - AUDIO AINDA NAO INTEGRADO",
+                         g_music_tracks[g_selected_music].title);
+            }
+        } else if (g_plugins_screen) {
             if (pressed & PS3AI_BTN_BACK) {
                 g_plugins_screen = 0;
                 strncpy(status, "CONVERSA", sizeof(status) - 1);
@@ -166,13 +183,30 @@ int main(void)
                 g_selected_plugin = (g_selected_plugin + 3) % 4;
             if (pressed & PS3AI_BTN_DOWN)
                 g_selected_plugin = (g_selected_plugin + 1) % 4;
-            if ((pressed & PS3AI_BTN_CONFIRM) && g_selected_plugin < 3) {
-                int next_state = !g_plugin_states[g_selected_plugin];
-                if (bridge_client_plugin_toggle(g_selected_plugin, next_state,
-                                                g_plugin_states) == 0)
-                    strncpy(status, "PLUGIN ATUALIZADO", sizeof(status) - 1);
-                else
-                    strncpy(status, "ERRO AO ATUALIZAR PLUGIN", sizeof(status) - 1);
+            if (pressed & PS3AI_BTN_CONFIRM) {
+                if (g_selected_plugin < 3) {
+                    int next_state = !g_plugin_states[g_selected_plugin];
+                    if (bridge_client_plugin_toggle(g_selected_plugin, next_state,
+                                                    g_plugin_states) == 0)
+                        strncpy(status, "PLUGIN ATUALIZADO", sizeof(status) - 1);
+                    else
+                        strncpy(status, "ERRO AO ATUALIZAR PLUGIN", sizeof(status) - 1);
+                } else {
+                    size_t loaded = 0;
+                    if (bridge_ready &&
+                        bridge_client_music_library(g_music_tracks,
+                            PS3AI_MUSIC_MAX_TRACKS, &loaded) == 0) {
+                        g_music_count = loaded;
+                        g_selected_music = 0;
+                        g_music_screen = 1;
+                        g_plugins_screen = 0;
+                        strncpy(status, "BIBLIOTECA YOUTUBE MUSIC CARREGADA",
+                                sizeof(status) - 1);
+                    } else {
+                        strncpy(status, "ERRO AO CARREGAR BIBLIOTECA - CONFIRA A PONTE",
+                                sizeof(status) - 1);
+                    }
+                }
             }
         } else {
             if (pressed & PS3AI_BTN_BACK)
@@ -194,7 +228,7 @@ int main(void)
                 send_requested = 1;
         }
 
-        if (keyboard_ready)
+        if (keyboard_ready && !g_music_screen)
             (void)keyboard_input_poll(&g_chat, &send_requested, &back_requested);
         if (back_requested) {
             if (g_plugins_screen) g_plugins_screen = 0;
@@ -207,7 +241,24 @@ int main(void)
             if ((g_mouse.pressed & 0x03u) != 0) {
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
                 s32 margin = 28 * scale;
-                if (g_plugins_screen) {
+                if (g_music_screen) {
+                    s32 back_x = (s32)rsx_renderer_width() - margin - 104 * scale;
+                    s32 start_y = 82 * scale;
+                    s32 row_h = 48 * scale;
+                    s32 visible = ((s32)rsx_renderer_height() - start_y - 34 * scale) / row_h;
+                    s32 first, row;
+                    if (visible < 1) visible = 1;
+                    first = g_selected_music - visible + 1;
+                    if (first < 0) first = 0;
+                    if (g_mouse.x >= back_x && g_mouse.y < 62 * scale) {
+                        g_music_screen = 0;
+                    } else {
+                        row = (g_mouse.y - start_y) / row_h;
+                        if (g_mouse.y >= start_y && row >= 0 && row < visible &&
+                            (size_t)(first + row) < g_music_count)
+                            g_selected_music = first + row;
+                    }
+                } else if (g_plugins_screen) {
                     s32 chat_x = margin;
                     s32 chat_y = 12 * scale;
                     s32 chat_w = 84 * scale;
@@ -267,7 +318,10 @@ int main(void)
         }
 
         if (!g_quit_requested) {
-            if (g_plugins_screen)
+            if (g_music_screen)
+                rsx_renderer_draw_music_library(g_selected_music, g_music_tracks,
+                                                g_music_count, status);
+            else if (g_plugins_screen)
                 rsx_renderer_draw_plugins(g_selected_plugin, g_plugin_states, status);
             else
                 rsx_renderer_draw_chat(&g_chat, status);
