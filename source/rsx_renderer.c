@@ -479,8 +479,8 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
             state = active ? "ATIVADO" : "DESATIVADO";
         } else {
             name = "YOUTUBE MUSIC";
-            desc = "PLUGIN EXTERNO - ANALISE PENDENTE";
-            state = "NAO TESTADO";
+            desc = "BIBLIOTECA LOCAL - 57 FAIXAS / 7 PLAYLISTS";
+            state = "ABRIR";
         }
 
         draw_text(fb, margin + 20 * scale, y + 18 * scale, name, white, scale);
@@ -556,9 +556,12 @@ static void draw_music_frame(frame_buffer *fb, int selected,
                   track->title, white, scale);
         draw_text(fb, x + 18 * scale, y + 27 * scale,
                   track->artist, muted, scale);
-        snprintf(detail, sizeof(detail), "%02d:%02d",
-                 track->duration_seconds / 60,
-                 track->duration_seconds % 60);
+        if (track->kind[0] == 'P')
+            snprintf(detail, sizeof(detail), "PLAYLIST");
+        else
+            snprintf(detail, sizeof(detail), "%02d:%02d",
+                     track->duration_seconds / 60,
+                     track->duration_seconds % 60);
         draw_text(fb, x + w - 54 * scale, y + 17 * scale,
                   detail, aqua, scale);
     }
