@@ -158,6 +158,49 @@ static void restore_cursor_on(frame_buffer *fb, u32 index)
     g_cursor_saved_valid[index] = 0;
 }
 
+static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
+{
+    u32 count = 0;
+    const char *p = text;
+    if (!p || !*p) {
+        lines[0][0] = '\0';
+        return 1;
+    }
+    if (max_chars < 8) max_chars = 8;
+    if (max_chars > 95) max_chars = 95;
+    while (*p && count < 16) {
+        u32 used = 0;
+        const char *last_space = NULL;
+        while (*p && *p != '\n' && used < max_chars) {
+            lines[count][used++] = *p;
+            if (*p == ' ') last_space = p;
+            ++p;
+        }
+        if (*p && *p != '\n' && used == max_chars && last_space &&
+            last_space >= p - (s32)used) {
+            u32 keep = (u32)(last_space - (p - used));
+            p = last_space + 1;
+            used = keep;
+        } else if (*p == '\n') {
+            ++p;
+        }
+        while (used && lines[count][used - 1] == ' ') --used;
+        lines[count][used] = '\0';
+        if (used || count == 0) ++count;
+    }
+    return count ? count : 1;
+}
+
+static void draw_wrapped_message(frame_buffer *fb, s32 x, s32 y,
+                                 const char *text, u32 color,
+                                 s32 scale, u32 max_chars)
+{
+    char lines[16][96];
+    u32 i, count = wrap_message(text, lines, max_chars);
+    for (i = 0; i < count; ++i)
+        draw_text(fb, x, y + (s32)i * 10 * scale, lines[i], color, scale);
+}
+
 static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char *status)
 {
     u32 i, count;
@@ -187,26 +230,45 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
               (s32)g_height - header_h - composer_h - margin * 2, panel);
 
     count = chat ? chat_visible_count(chat) : 0;
-    y = header_h + margin;
+    y = (s32)g_height - composer_h - margin;
     if (!count) {
-        draw_text(fb, margin * 2, y + line_h, "OLA! EU SOU A PS3 AI.", accent, scale);
-        draw_text(fb, margin * 2, y + line_h * 2, "A CONVERSA VAI APARECER AQUI.", muted, scale);
-        draw_text(fb, margin * 2, y + line_h * 3, "DIGITE UMA MENSAGEM PARA COMECAR.", muted, scale);
+        draw_text(fb, margin * 2, header_h + margin + line_h,
+                  "OLA! EU SOU A PS3 AI.", accent, scale);
+        draw_text(fb, margin * 2, header_h + margin + line_h * 2,
+                  "A CONVERSA VAI APARECER AQUI.", muted, scale);
+        draw_text(fb, margin * 2, header_h + margin + line_h * 3,
+                  "DIGITE UMA MENSAGEM PARA COMECAR.", muted, scale);
     } else {
-        for (i = 0; i < count; ++i) {
-            const ps3ai_chat_message *msg = chat_visible_message(chat, i);
+        u32 row;
+        u32 max_chars = (u32)(((s32)g_width - margin * 4 - 94 * scale) /
+                              (6 * scale));
+        s32 top_limit = header_h + margin;
+        for (row = count; row > 0; --row) {
+            const ps3ai_chat_message *msg = chat_visible_message(chat, row - 1);
+            char lines[16][96];
+            u32 line_count, line;
+            s32 block_height;
+            s32 block_y;
             u32 color;
             const char *label;
             if (!msg) continue;
+            line_count = wrap_message(msg->text, lines, max_chars);
+            block_height = (s32)line_count * line_h;
+            block_y = y - block_height;
+            if (block_y < top_limit) break;
             color = msg->role == PS3AI_CHAT_USER ? accent : white;
             label = msg->role == PS3AI_CHAT_USER ? "VOCE" :
                     (msg->role == PS3AI_CHAT_SYSTEM ? "SISTEMA" : "PS3 AI");
-            fill_rect(fb, margin * 2, y - 5 * scale,
-                      (s32)g_width - margin * 4, line_h - 4 * scale,
-                      (i & 1) ? panel : panel2);
-            draw_text(fb, margin * 2 + 10 * scale, y, label, color, scale);
-            draw_text(fb, margin * 2 + 94 * scale, y, msg->text, white, scale);
-            y += line_h;
+            fill_rect(fb, margin * 2, block_y - 3 * scale,
+                      (s32)g_width - margin * 4, block_height,
+                      (row & 1) ? panel : panel2);
+            draw_text(fb, margin * 2 + 10 * scale, block_y,
+                      label, color, scale);
+            for (line = 0; line < line_count; ++line)
+                draw_text(fb, margin * 2 + 94 * scale,
+                          block_y + (s32)line * line_h,
+                          lines[line], white, scale);
+            y = block_y - 4 * scale;
         }
     }
 
@@ -220,9 +282,18 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     fill_rect(fb, margin, (s32)g_height - composer_h + 10 * scale,
               (s32)g_width - margin * 2 - 112 * scale,
               composer_h - 20 * scale, panel2);
-    draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
-              chat && chat->input[0] ? chat->input : "ESCREVA SUA MENSAGEM...",
-              chat && chat->input[0] ? white : muted, scale);
+    if (chat && chat->input[0]) {
+        u32 max_input_chars = (u32)(((s32)g_width - margin * 4 -
+                                      112 * scale) / (6 * scale));
+        const char *visible_input = chat->input;
+        if (max_input_chars > 0 && chat->input_length > max_input_chars)
+            visible_input += chat->input_length - max_input_chars;
+        draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
+                  visible_input, white, scale);
+    } else {
+        draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
+                  "ESCREVA SUA MENSAGEM...", muted, scale);
+    }
 
     fill_rect(fb, (s32)g_width - margin - 100 * scale,
               (s32)g_height - composer_h + 12 * scale,
