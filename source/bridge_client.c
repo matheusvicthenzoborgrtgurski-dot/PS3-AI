@@ -26,6 +26,7 @@ static char g_history_role[HISTORY_LIMIT];
 static u32 g_history_count;
 static char g_reply[RESPONSE_SIZE];
 static volatile int g_state;
+static int g_reply_is_ai;
 static int g_net_ready;
 static int g_thread_valid;
 static sys_ppu_thread_t g_thread;
@@ -208,6 +209,7 @@ static void network_worker(void *arg)
     int result;
     (void)arg;
     result = perform_request();
+    g_reply_is_ai = (result == 0);
     if (result == 0) g_state = 2;
     else {
         switch (result) {
@@ -231,18 +233,21 @@ int bridge_client_init(void)
     size_t n;
     if (g_net_ready) return 0;
 
+    /* The shared bridge token is optional. If the bridge on the phone
+     * has PS3AI_BRIDGE_TOKEN configured, place that same token on the first
+     * line of USRDIR/ps3ai.cfg. Without a token, the local bridge may allow
+     * requests on a trusted home network. */
+    g_token[0] = '\0';
     file = fopen(TOKEN_FILE, "r");
-    if (!file) return -1;
-    if (!fgets(g_token, sizeof(g_token), file)) {
+    if (file) {
+        if (fgets(g_token, sizeof(g_token), file)) {
+            n = strlen(g_token);
+            while (n && (g_token[n - 1] == '\n' || g_token[n - 1] == '\r' ||
+                         g_token[n - 1] == ' ' || g_token[n - 1] == '\t'))
+                g_token[--n] = '\0';
+        }
         fclose(file);
-        return -1;
     }
-    fclose(file);
-    n = strlen(g_token);
-    while (n && (g_token[n - 1] == '\n' || g_token[n - 1] == '\r' ||
-                 g_token[n - 1] == ' ' || g_token[n - 1] == '\t'))
-        g_token[--n] = '\0';
-    if (!n) return -1;
 
     if (netInitialize() != 0) return -2;
     g_net_ready = 1;
@@ -279,7 +284,8 @@ int bridge_client_poll(char *reply, size_t reply_size)
         strncpy(reply, g_reply, reply_size - 1);
         reply[reply_size - 1] = '\0';
     }
-    if (g_reply[0]) history_add('a', g_reply);
+    if (g_reply[0] && g_reply_is_ai) history_add('a', g_reply);
+    g_reply_is_ai = 0;
     g_state = 0;
     return 1;
 }
