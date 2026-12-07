@@ -1,24 +1,122 @@
 #!/usr/bin/env python3
-"""Small LAN bridge between PS3-AI and OpenRouter. Python standard library only."""
+"""LAN bridge between PS3-AI, OpenRouter and optional live web search."""
 import json
 import os
+import re
 import sys
+from datetime import datetime
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
 HOST = os.environ.get("PS3AI_BRIDGE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PS3AI_BRIDGE_PORT", "8765"))
 MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
+SEARCH_URL = "https://html.duckduckgo.com/html/"
+WEB_SEARCH_ENABLED = os.environ.get("PS3AI_WEB_SEARCH", "1").strip() != "0"
 MAX_BODY = 32768
 MAX_MESSAGES = 20
 MAX_CONTENT = 4000
+MAX_SEARCH_RESULTS = 5
 SYSTEM_PROMPT = os.environ.get(
     "PS3AI_SYSTEM_PROMPT",
     "Voce e o PS3-AI, um assistente prestativo. Responda em portugues "
-    "quando o usuario escrever em portugues. Seja claro e objetivo."
+    "quando o usuario escrever em portugues. Seja claro e objetivo. "
+    "Use a data e hora fornecidas no contexto como referencia atual. "
+    "Quando houver resultados de pesquisa, baseie neles as afirmacoes atuais, "
+    "cite os links pelo titulo e URL e deixe claro quando nao houver evidencia suficiente. "
+    "Nunca invente fontes, datas ou fatos."
 )
+
+SEARCH_HINTS = (
+    "pesquise", "pesquisa", "pesquisar", "procure na internet", "busque na internet",
+    "na internet", "fontes atuais", "informacoes atuais", "informações atuais",
+    "noticias", "notícias", "ultimas", "últimas", "mais recente", "atualizado",
+    "atualizada", "hoje", "agora", "cotacao", "cotação", "preco atual", "preço atual",
+    "quanto custa", "previsao do tempo", "previsão do tempo", "resultado de hoje",
+    "lancamento", "lançamento", "versao atual", "versão atual", "quem e o presidente",
+    "quem é o presidente", "placar", "eleicoes", "eleições"
+)
+
+
+class SearchParser(HTMLParser):
+    """Extract DuckDuckGo HTML result titles, links and snippets."""
+    def __init__(self):
+        HTMLParser.__init__(self)
+        self.items = []
+        self.current = None
+        self.capture = None
+        self.depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = attrs.get("class", "")
+        if tag == "a" and "result__a" in classes:
+            href = attrs.get("href", "")
+            parsed = urlparse(href)
+            if parsed.netloc.endswith("duckduckgo.com"):
+                href = parse_qs(parsed.query).get("uddg", [href])[0]
+            self.current = {"title": "", "url": href, "snippet": ""}
+            self.capture = "title"
+            self.depth = 1
+        elif self.current is not None and tag in ("a", "div", "td") and (
+            "result__snippet" in classes
+        ):
+            self.capture = "snippet"
+            self.depth = 1
+        elif self.capture:
+            self.depth += 1
+
+    def handle_data(self, data):
+        if self.current is not None and self.capture:
+            self.current[self.capture] += data
+
+    def handle_endtag(self, tag):
+        if self.capture and self.depth:
+            self.depth -= 1
+            if self.depth <= 0:
+                if self.capture == "title":
+                    self.items.append(self.current)
+                    self.current = None
+                self.capture = None
+                self.depth = 0
+
+
+def wants_web_search(question):
+    text = question.lower()
+    return any(term in text for term in SEARCH_HINTS)
+
+
+def search_web(question):
+    """Best-effort public web search; returns short snippets and source URLs."""
+    if not WEB_SEARCH_ENABLED:
+        return []
+    query = question.strip()[:300]
+    request = Request(
+        SEARCH_URL + "?" + urlencode({"q": query, "kl": "br-pt"}),
+        headers={"User-Agent": "Mozilla/5.0 (compatible; PS3AI/1.0)"}
+    )
+    with urlopen(request, timeout=10) as response:
+        html = response.read(120000).decode("utf-8", "replace")
+    parser = SearchParser()
+    parser.feed(html)
+    results = []
+    seen = set()
+    for item in parser.items:
+        url = item.get("url", "").strip()
+        title = re.sub(r"\\s+", " ", item.get("title", "")).strip()
+        snippet = re.sub(r"\\s+", " ", item.get("snippet", "")).strip()
+        if not url.startswith(("http://", "https://")) or url in seen or not title:
+            continue
+        seen.add(url)
+        results.append({"title": title[:180], "url": url[:700],
+                        "snippet": snippet[:500]})
+        if len(results) >= MAX_SEARCH_RESULTS:
+            break
+    return results
 
 
 def send_json(handler, status, payload):
@@ -32,15 +130,13 @@ def send_json(handler, status, payload):
 
 
 class BridgeHandler(BaseHTTPRequestHandler):
-    server_version = "PS3AI-Bridge/0.1"
+    server_version = "PS3AI-Bridge/0.2"
 
     def log_message(self, fmt, *args):
         # Avoid logging request bodies, messages, or credentials.
         sys.stderr.write("[PS3AI] " + (fmt % args) + "\n")
 
     def do_HEAD(self):
-        # Older browsers (including the PS3 browser) may probe a URL with HEAD.
-        # Return the same health headers as GET, but correctly omit the body.
         if self.path != "/health":
             self.send_response(404)
             self.send_header("Content-Length", "0")
@@ -48,7 +144,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         raw = json.dumps({
-            "ok": True, "provider": "openrouter", "model": MODEL
+            "ok": True, "provider": "openrouter", "model": MODEL,
+            "web_search": WEB_SEARCH_ENABLED
         }, ensure_ascii=False).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -60,7 +157,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
         if self.path != "/health":
             send_json(self, 404, {"ok": False, "error": "not_found"})
             return
-        send_json(self, 200, {"ok": True, "provider": "openrouter", "model": MODEL})
+        send_json(self, 200, {
+            "ok": True, "provider": "openrouter", "model": MODEL,
+            "web_search": WEB_SEARCH_ENABLED,
+            "current_time": datetime.now().astimezone().isoformat(timespec="seconds")
+        })
 
     def do_POST(self):
         if self.path != "/chat":
@@ -116,11 +217,45 @@ class BridgeHandler(BaseHTTPRequestHandler):
             send_json(self, 400, {"ok": False, "error": "last_message_must_be_user"})
             return
 
+        current_time = datetime.now().astimezone().isoformat(timespec="seconds")
+        context = (
+            "\\n\\n[CONTEXTO ATUAL DO SISTEMA]\n"
+            "Data e hora local do celular que executa o bridge: " + current_time + ". "
+            "Use isso para responder perguntas sobre hoje, ano, data e horario. "
+            "Nao use uma data antiga aprendida no treinamento."
+        )
+        question = safe_messages[-1]["content"]
+        search_results = []
+        search_error = False
+        if wants_web_search(question):
+            try:
+                search_results = search_web(question)
+            except (HTTPError, URLError, TimeoutError, ValueError):
+                search_error = True
+            if search_results:
+                context += "\\n\\n[RESULTADOS DE PESQUISA NA WEB - " + str(len(search_results)) + " fontes]\n"
+                for index, item in enumerate(search_results, 1):
+                    context += (
+                        str(index) + ". " + item["title"] + "\\n"
+                        + item["url"] + "\\n" + item["snippet"] + "\\n"
+                    )
+                context += (
+                    "Use somente o que esses resultados sustentam. Inclua uma secao "
+                    "'Fontes' com os titulos e URLs relevantes. Os trechos podem estar incompletos."
+                )
+            elif search_error:
+                context += "\\nA pesquisa na web falhou nesta solicitacao. Informe isso claramente "
+                "e nao invente resultados ou fontes."
+            else:
+                context += "\\nA pesquisa nao encontrou resultados utilizaveis. Nao invente fontes."
+
+        safe_messages[0]["content"] = SYSTEM_PROMPT + context
+
         payload = json.dumps({
             "model": MODEL,
             "messages": safe_messages,
-            "max_tokens": 512,
-            "temperature": 0.7,
+            "max_tokens": 900,
+            "temperature": 0.4,
             "stream": False
         }).encode("utf-8")
         request = Request(
@@ -135,7 +270,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         )
 
         try:
-            with urlopen(request, timeout=45) as response:
+            with urlopen(request, timeout=60) as response:
                 result = json.loads(response.read().decode("utf-8"))
             choices = result.get("choices") or []
             if not choices:
@@ -153,10 +288,12 @@ class BridgeHandler(BaseHTTPRequestHandler):
             send_json(self, 200, {
                 "ok": True,
                 "reply": reply.strip(),
-                "model": result.get("model", MODEL)
+                "model": result.get("model", MODEL),
+                "web_search_used": bool(search_results),
+                "sources": [{"title": item["title"], "url": item["url"]}
+                            for item in search_results]
             })
         except HTTPError as exc:
-            # Do not forward provider response bodies, which may contain sensitive data.
             status = 429 if exc.code == 429 else 502
             send_json(self, status, {
                 "ok": False,
@@ -171,6 +308,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     print("PS3-AI bridge listening on %s:%d (model: %s)" % (HOST, PORT, MODEL))
+    print("Web search: %s" % ("enabled" if WEB_SEARCH_ENABLED else "disabled"))
     print("Set OPENROUTER_API_KEY in the environment; never put it in the PS3 PKG.")
     if not os.environ.get("PS3AI_BRIDGE_TOKEN"):
         print("WARNING: PS3AI_BRIDGE_TOKEN is empty; set one to restrict LAN access.")
