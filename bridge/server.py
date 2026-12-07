@@ -2,6 +2,8 @@
 """LAN bridge between PS3-AI, OpenRouter and optional live web search."""
 import json
 import os
+import html
+import xml.etree.ElementTree as ET
 import re
 import sys
 from datetime import datetime
@@ -16,6 +18,8 @@ PORT = int(os.environ.get("PS3AI_BRIDGE_PORT", "8765"))
 MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 SEARCH_URL = "https://html.duckduckgo.com/html/"
+BING_RSS_URL = "https://www.bing.com/search?format=rss&"
+GOOGLE_NEWS_RSS_URL = "https://news.google.com/rss/search?"
 WEB_SEARCH_ENABLED = os.environ.get("PS3AI_WEB_SEARCH", "1").strip() != "0"
 MAX_BODY = 32768
 MAX_MESSAGES = 20
@@ -89,34 +93,93 @@ def wants_web_search(question):
     return any(term in text for term in SEARCH_HINTS)
 
 
-def search_web(question):
-    """Best-effort public web search; returns short snippets and source URLs."""
-    if not WEB_SEARCH_ENABLED:
-        return []
-    query = question.strip()[:300]
+def _clean_text(value):
+    value = re.sub(r"<[^>]+>", " ", value or "")
+    return re.sub(r"\s+", " ", html.unescape(value)).strip()
+
+
+def _rss_search(url, params, engine):
     request = Request(
-        SEARCH_URL + "?" + urlencode({"q": query, "kl": "br-pt"}),
+        url + urlencode(params),
         headers={"User-Agent": "Mozilla/5.0 (compatible; PS3AI/1.0)"}
     )
     with urlopen(request, timeout=10) as response:
-        html = response.read(120000).decode("utf-8", "replace")
-    parser = SearchParser()
-    parser.feed(html)
+        raw = response.read(120000)
+    root = ET.fromstring(raw)
     results = []
-    seen = set()
-    for item in parser.items:
-        url = item.get("url", "").strip()
-        title = re.sub(r"\s+", " ", item.get("title", "")).strip()
-        snippet = re.sub(r"\s+", " ", item.get("snippet", "")).strip()
-        if not url.startswith(("http://", "https://")) or url in seen or not title:
-            continue
-        seen.add(url)
-        results.append({"title": title[:180], "url": url[:700],
-                        "snippet": snippet[:500]})
+    for item in root.findall(".//item"):
+        title = _clean_text(item.findtext("title", ""))
+        link = (item.findtext("link", "") or "").strip()
+        snippet = _clean_text(item.findtext("description", ""))
+        if title and link.startswith(("http://", "https://")):
+            results.append({
+                "title": title[:180], "url": link[:700],
+                "snippet": snippet[:500], "engine": engine
+            })
         if len(results) >= MAX_SEARCH_RESULTS:
             break
     return results
 
+
+def search_web(question):
+    """Free public search fallback chain; no paid search APIs are used."""
+    if not WEB_SEARCH_ENABLED:
+        return []
+    query = question.strip()[:300]
+    errors = []
+    # 1) DuckDuckGo HTML
+    try:
+        request = Request(
+            SEARCH_URL + "?" + urlencode({"q": query, "kl": "br-pt"}),
+            headers={"User-Agent": "Mozilla/5.0 (compatible; PS3AI/1.0)"}
+        )
+        with urlopen(request, timeout=10) as response:
+            page = response.read(120000).decode("utf-8", "replace")
+        parser = SearchParser()
+        parser.feed(page)
+        results = []
+        seen = set()
+        for item in parser.items:
+            url = item.get("url", "").strip()
+            title = re.sub(r"\s+", " ", item.get("title", "")).strip()
+            snippet = re.sub(r"\s+", " ", item.get("snippet", "")).strip()
+            if not url.startswith(("http://", "https://")) or url in seen or not title:
+                continue
+            seen.add(url)
+            results.append({
+                "title": title[:180], "url": url[:700],
+                "snippet": snippet[:500], "engine": "DuckDuckGo"
+            })
+            if len(results) >= MAX_SEARCH_RESULTS:
+                break
+        if results:
+            return results
+    except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+        errors.append("DuckDuckGo: " + str(exc))
+
+    # 2) Bing RSS: public RSS endpoint, no paid API key.
+    try:
+        results = _rss_search(BING_RSS_URL, {"q": query}, "Bing RSS")
+        if results:
+            return results
+    except (HTTPError, URLError, TimeoutError, ValueError, ET.ParseError) as exc:
+        errors.append("Bing RSS: " + str(exc))
+
+    # 3) Google News RSS: free news-only fallback for recent developments.
+    try:
+        results = _rss_search(
+            GOOGLE_NEWS_RSS_URL,
+            {"q": query, "hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"},
+            "Google News RSS"
+        )
+        if results:
+            return results
+    except (HTTPError, URLError, TimeoutError, ValueError, ET.ParseError) as exc:
+        errors.append("Google News RSS: " + str(exc))
+
+    if errors:
+        raise URLError("; ".join(errors))
+    return []
 
 def send_json(handler, status, payload):
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -235,7 +298,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 context += "\n\n[RESULTADOS DE PESQUISA NA WEB - " + str(len(search_results)) + " fontes]\n"
                 for index, item in enumerate(search_results, 1):
                     context += (
-                        str(index) + ". " + item["title"] + "\n"
+                        str(index) + ". [" + item.get("engine", "Web") + "] " + item["title"] + "\n"
                         + item["url"] + "\n" + item["snippet"] + "\n"
                     )
                 context += (
@@ -289,7 +352,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "reply": reply.strip(),
                 "model": result.get("model", MODEL),
                 "web_search_used": bool(search_results),
-                "sources": [{"title": item["title"], "url": item["url"]}
+                "sources": [{"title": item["title"], "url": item["url"],
+                             "engine": item.get("engine", "Web")}
                             for item in search_results]
             })
         except HTTPError as exc:
