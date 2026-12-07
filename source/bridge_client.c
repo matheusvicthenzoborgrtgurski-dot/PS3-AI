@@ -14,17 +14,38 @@
 #define BRIDGE_PORT 8765
 #define TOKEN_FILE "/dev_hdd0/game/PS3AI0001/USRDIR/ps3ai.cfg"
 #define TOKEN_SIZE 256
-#define REQUEST_SIZE 4096
+#define REQUEST_SIZE 8192
+#define HISTORY_LIMIT 8
 #define RESPONSE_SIZE 16384
 #define THREAD_STACK (64 * 1024)
 
 static char g_token[TOKEN_SIZE];
 static char g_message[1024];
+static char g_history[HISTORY_LIMIT][384];
+static char g_history_role[HISTORY_LIMIT];
+static u32 g_history_count;
 static char g_reply[RESPONSE_SIZE];
 static volatile int g_state;
 static int g_net_ready;
 static int g_thread_valid;
 static sys_ppu_thread_t g_thread;
+
+static void history_add(char role, const char *message)
+{
+    u32 i;
+    if (!message || !message[0]) return;
+    if (g_history_count >= HISTORY_LIMIT) {
+        for (i = 1; i < HISTORY_LIMIT; ++i) {
+            memcpy(g_history[i - 1], g_history[i], sizeof(g_history[i]));
+            g_history_role[i - 1] = g_history_role[i];
+        }
+        g_history_count = HISTORY_LIMIT - 1;
+    }
+    strncpy(g_history[g_history_count], message, sizeof(g_history[0]) - 1);
+    g_history[g_history_count][sizeof(g_history[0]) - 1] = '\0';
+    g_history_role[g_history_count] = role;
+    ++g_history_count;
+}
 
 static int send_all(int fd, const char *data, size_t length)
 {
@@ -111,11 +132,28 @@ static int perform_request(void)
 
     if (json_escape(g_message, escaped, sizeof(escaped)) < 0)
         return -1;
-    body_length = snprintf(body, sizeof(body),
-        "{\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}",
-        escaped);
-    if (body_length <= 0 || (size_t)body_length >= sizeof(body))
-        return -1;
+    body_length = snprintf(body, sizeof(body), "{\"messages\":[");
+    if (body_length <= 0 || (size_t)body_length >= sizeof(body)) return -1;
+    {
+        u32 i;
+        for (i = 0; i < g_history_count; ++i) {
+            char item[1024];
+            int item_length;
+            if (json_escape(g_history[i], escaped, sizeof(escaped)) < 0) return -1;
+            item_length = snprintf(item, sizeof(item),
+                "%s{\"role\":\"%s\",\"content\":\"%s\"}",
+                i ? "," : "",
+                g_history_role[i] == 'a' ? "assistant" : "user", escaped);
+            if (item_length <= 0 || (size_t)item_length >= sizeof(item) ||
+                (size_t)body_length + (size_t)item_length + 2 >= sizeof(body)) return -1;
+            memcpy(body + body_length, item, (size_t)item_length);
+            body_length += item_length;
+        }
+    }
+    if ((size_t)body_length + 2 >= sizeof(body)) return -1;
+    body[body_length++] = ']';
+    body[body_length++] = '}';
+    body[body_length] = '\0';
 
     fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) return -2;
@@ -217,6 +255,7 @@ int bridge_client_request(const char *message)
         return -1;
     if (strlen(message) >= sizeof(g_message)) return -1;
     strcpy(g_message, message);
+    history_add('u', g_message);
     g_reply[0] = '\0';
     g_state = 1;
     if (sysThreadCreate(&g_thread, network_worker, NULL, 1500,
@@ -240,6 +279,7 @@ int bridge_client_poll(char *reply, size_t reply_size)
         strncpy(reply, g_reply, reply_size - 1);
         reply[reply_size - 1] = '\0';
     }
+    if (g_reply[0]) history_add('a', g_reply);
     g_state = 0;
     return 1;
 }
@@ -256,4 +296,7 @@ void bridge_client_shutdown(void)
         g_net_ready = 0;
     }
     memset(g_token, 0, sizeof(g_token));
+    memset(g_history, 0, sizeof(g_history));
+    memset(g_history_role, 0, sizeof(g_history_role));
+    g_history_count = 0;
 }
