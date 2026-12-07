@@ -231,24 +231,40 @@ int rsx_renderer_init(void)
     videoResolution resolution;
     videoConfiguration config;
     u32 i;
+    int rc;
 
     if (g_ready) return 0;
+
+    /*
+     * Follow the initialization order already validated by PS3-CHATGPT:
+     * create the RSX context first, then query/configure the video output.
+     */
+    memset(g_buffers, 0, sizeof(g_buffers));
+    g_context = NULL;
+    g_host_memory = memalign(1024 * 1024, RSX_HOST_SIZE);
+    if (!g_host_memory) return -3;
+
+    rc = rsxInit(&g_context, RSX_CB_SIZE, RSX_HOST_SIZE, g_host_memory);
+    if (rc != 0 || !g_context) {
+        g_context = NULL;
+        free(g_host_memory);
+        g_host_memory = NULL;
+        return -4;
+    }
+
     memset(&state, 0, sizeof(state));
-    if (videoGetState(VIDEO_PRIMARY, 0, &state) != 0) return -1;
-    if (videoGetResolution(state.displayMode.resolution, &resolution) != 0) return -2;
+    if (videoGetState(VIDEO_PRIMARY, 0, &state) != 0) {
+        rsx_renderer_shutdown();
+        return -1;
+    }
+    if (videoGetResolution(state.displayMode.resolution, &resolution) != 0) {
+        rsx_renderer_shutdown();
+        return -2;
+    }
 
     g_width = resolution.width;
     g_height = resolution.height;
-    g_pitch = g_width * 4;
-
-    g_host_memory = memalign(1024 * 1024, RSX_HOST_SIZE);
-    if (!g_host_memory) return -3;
-    if (rsxInit(&g_context, RSX_CB_SIZE, RSX_HOST_SIZE, g_host_memory) != 0 ||
-        !g_context) {
-        free(g_host_memory);
-        g_host_memory = 0;
-        return -4;
-    }
+    g_pitch = g_width * sizeof(u32);
 
     memset(&config, 0, sizeof(config));
     config.resolution = state.displayMode.resolution;
@@ -256,29 +272,47 @@ int rsx_renderer_init(void)
     config.aspect = state.displayMode.aspect;
     config.pitch = g_pitch;
     if (videoConfigure(VIDEO_PRIMARY, &config, NULL, 0) != 0) {
-        rsxFinish(g_context, 1);
-        free(g_host_memory);
-        g_context = 0;
-        g_host_memory = 0;
+        rsx_renderer_shutdown();
         return -5;
     }
+
+    /* Re-read the active mode before allocating display buffers. */
+    memset(&state, 0, sizeof(state));
+    if (videoGetState(VIDEO_PRIMARY, 0, &state) != 0 ||
+        videoGetResolution(state.displayMode.resolution, &resolution) != 0) {
+        rsx_renderer_shutdown();
+        return -7;
+    }
+
+    g_width = resolution.width;
+    g_height = resolution.height;
+    g_pitch = g_width * sizeof(u32);
 
     gcmSetFlipMode(GCM_FLIP_VSYNC);
     gcmResetFlipStatus();
 
     for (i = 0; i < RSX_BUFFER_COUNT; ++i) {
-        g_buffers[i].pixels = (u32 *)rsxMemalign(64, g_height * g_pitch);
-        if (!g_buffers[i].pixels ||
-            rsxAddressToOffset(g_buffers[i].pixels, &g_buffers[i].offset) != 0 ||
-            gcmSetDisplayBuffer(i, g_buffers[i].offset, g_pitch, g_width, g_height) != 0) {
+        u32 size = g_height * g_pitch;
+
+        g_buffers[i].pixels = (u32 *)rsxMemalign(64, size);
+        if (!g_buffers[i].pixels) {
+            rsx_renderer_shutdown();
+            return -6;
+        }
+        if (rsxAddressToOffset(g_buffers[i].pixels,
+                               &g_buffers[i].offset) != 0 ||
+            gcmSetDisplayBuffer((u8)i, g_buffers[i].offset, g_pitch,
+                                g_width, g_height) != 0) {
             rsx_renderer_shutdown();
             return -6;
         }
         g_buffers[i].id = i;
-        memset(g_buffers[i].pixels, 0, g_height * g_width * sizeof(u32));
+        memset(g_buffers[i].pixels, 0, size);
     }
 
     g_next_buffer = 0;
+    g_cursor_visible = 0;
+    memset(g_cursor_saved_valid, 0, sizeof(g_cursor_saved_valid));
     g_ready = 1;
     return 0;
 }
