@@ -59,3 +59,25 @@ a friendly message when the bridge reports a rate limit or provider error.
 This bridge is intended for a trusted local network, not direct public exposure.
 Use a non-empty `PS3AI_BRIDGE_TOKEN`. Do not forward port 8765 from your router.
 The API key remains on the bridge device and is never sent to the PS3.
+
+
+## Current date and live web search
+
+The bridge adds the phone's current local date/time to every AI request. This
+helps answer date questions correctly without relying on the model's training cutoff.
+
+Live web search is enabled by default and uses DuckDuckGo HTML results through
+the phone's internet connection. Requests that clearly ask for current information
+or web research trigger a search. The retrieved titles, short snippets and URLs
+are passed to the model, which is instructed to cite useful source links and
+avoid inventing information.
+
+Optional setting:
+
+- `PS3AI_WEB_SEARCH=0`: disable web search. The default is enabled.
+
+Search is best-effort: search engines may block or limit requests, pages may move,
+and snippets are not a substitute for opening and checking the original source.
+No new API key is required for this search feature. The OpenRouter key remains
+private on the phone, and the PS3 PKG does not need to be rebuilt for bridge-only
+updates.
