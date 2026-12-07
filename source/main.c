@@ -8,6 +8,7 @@
 #include "controller.h"
 #include "keyboard_input.h"
 #include "mouse_input.h"
+#include "plugin_storage.h"
 #include "rsx_renderer.h"
 
 static volatile int g_quit_requested;
@@ -90,6 +91,8 @@ int main(void)
     char reply[PS3AI_CHAT_MESSAGE_SIZE];
 
     chat_init(&g_chat);
+    if (plugin_storage_init() != 0)
+        strncpy(status, "AVISO: PASTA DE PLUGINS INDISPONIVEL", sizeof(status) - 1);
     chat_add_message(&g_chat, PS3AI_CHAT_SYSTEM,
                      "Ola! Sou a PS3 AI. Digite uma mensagem para comecar.");
 
