@@ -472,6 +472,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 return
             send_json(self, 200, {"ok": True, "plugins": list_plugins()})
             return
+        if self.path == "/music/library":
+            if not self._authorized():
+                send_json(self, 401, {"ok": False, "error": "unauthorized"})
+                return
+            library_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                        "music_library.tsv")
+            try:
+                with open(library_path, "rb") as library_file:
+                    raw = library_file.read(7800)
+            except OSError:
+                send_json(self, 503, {"ok": False, "error": "music_library_unavailable"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         if self.path != "/health":
             send_json(self, 404, {"ok": False, "error": "not_found"})
             return
