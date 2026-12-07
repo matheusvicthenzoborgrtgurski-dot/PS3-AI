@@ -47,9 +47,9 @@ class SearchParser(HTMLParser):
     def __init__(self):
         HTMLParser.__init__(self)
         self.items = []
-        self.current = None
-        self.capture = None
-        self.depth = 0
+        self.target = None
+        self.field = None
+        self.end_tag = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -59,31 +59,25 @@ class SearchParser(HTMLParser):
             parsed = urlparse(href)
             if parsed.netloc.endswith("duckduckgo.com"):
                 href = parse_qs(parsed.query).get("uddg", [href])[0]
-            self.current = {"title": "", "url": href, "snippet": ""}
-            self.capture = "title"
-            self.depth = 1
-        elif self.current is not None and tag in ("a", "div", "td") and (
-            "result__snippet" in classes
-        ):
-            self.capture = "snippet"
-            self.depth = 1
-        elif self.capture:
-            self.depth += 1
+            item = {"title": "", "url": href, "snippet": ""}
+            self.items.append(item)
+            self.target = item
+            self.field = "title"
+            self.end_tag = "a"
+        elif "result__snippet" in classes and self.items:
+            self.target = self.items[-1]
+            self.field = "snippet"
+            self.end_tag = tag
 
     def handle_data(self, data):
-        if self.current is not None and self.capture:
-            self.current[self.capture] += data
+        if self.target is not None and self.field:
+            self.target[self.field] += data
 
     def handle_endtag(self, tag):
-        if self.capture and self.depth:
-            self.depth -= 1
-            if self.depth <= 0:
-                if self.capture == "title":
-                    self.items.append(self.current)
-                    self.current = None
-                self.capture = None
-                self.depth = 0
-
+        if self.end_tag == tag:
+            self.target = None
+            self.field = None
+            self.end_tag = None
 
 def wants_web_search(question):
     text = question.lower()
@@ -219,7 +213,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
         current_time = datetime.now().astimezone().isoformat(timespec="seconds")
         context = (
-            "\\n\\n[CONTEXTO ATUAL DO SISTEMA]\n"
+            "\n\n[CONTEXTO ATUAL DO SISTEMA]\n"
             "Data e hora local do celular que executa o bridge: " + current_time + ". "
             "Use isso para responder perguntas sobre hoje, ano, data e horario. "
             "Nao use uma data antiga aprendida no treinamento."
@@ -233,21 +227,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
             except (HTTPError, URLError, TimeoutError, ValueError):
                 search_error = True
             if search_results:
-                context += "\\n\\n[RESULTADOS DE PESQUISA NA WEB - " + str(len(search_results)) + " fontes]\n"
+                context += "\n\n[RESULTADOS DE PESQUISA NA WEB - " + str(len(search_results)) + " fontes]\n"
                 for index, item in enumerate(search_results, 1):
                     context += (
-                        str(index) + ". " + item["title"] + "\\n"
-                        + item["url"] + "\\n" + item["snippet"] + "\\n"
+                        str(index) + ". " + item["title"] + "\n"
+                        + item["url"] + "\n" + item["snippet"] + "\n"
                     )
                 context += (
                     "Use somente o que esses resultados sustentam. Inclua uma secao "
                     "'Fontes' com os titulos e URLs relevantes. Os trechos podem estar incompletos."
                 )
             elif search_error:
-                context += "\\nA pesquisa na web falhou nesta solicitacao. Informe isso claramente "
+                context += "\nA pesquisa na web falhou nesta solicitacao. Informe isso claramente "
                 "e nao invente resultados ou fontes."
             else:
-                context += "\\nA pesquisa nao encontrou resultados utilizaveis. Nao invente fontes."
+                context += "\nA pesquisa nao encontrou resultados utilizaveis. Nao invente fontes."
 
         safe_messages[0]["content"] = SYSTEM_PROMPT + context
 
