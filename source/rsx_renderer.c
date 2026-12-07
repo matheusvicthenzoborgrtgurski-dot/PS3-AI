@@ -55,6 +55,23 @@ static void fill_rect(frame_buffer *fb, s32 x, s32 y, s32 w, s32 h, u32 color)
 static const u8 *glyph(char c)
 {
     static const u8 blank[7] = {0,0,0,0,0,0,0};
+    static const u8 comma[7] = {0,0,0,0,0,4,8};
+    static const u8 period[7] = {0,0,0,0,0,12,12};
+    static const u8 colon[7] = {0,12,12,0,12,12,0};
+    static const u8 semicolon[7] = {0,12,12,0,4,8,0};
+    static const u8 question[7] = {14,17,1,2,4,0,4};
+    static const u8 exclamation[7] = {4,4,4,4,4,0,4};
+    static const u8 dash[7] = {0,0,0,31,0,0,0};
+    static const u8 underscore[7] = {0,0,0,0,0,0,31};
+    static const u8 plus[7] = {0,4,4,31,4,4,0};
+    static const u8 equal[7] = {0,0,31,0,31,0,0};
+    static const u8 slash[7] = {1,2,2,4,8,8,16};
+    static const u8 backslash[7] = {16,8,8,4,2,2,1};
+    static const u8 lparen[7] = {2,4,8,8,8,4,2};
+    static const u8 rparen[7] = {8,4,2,2,2,4,8};
+    static const u8 apostrophe[7] = {4,4,2,0,0,0,0};
+    static const u8 quote[7] = {10,10,5,0,0,0,0};
+    static const u8 atsign[7] = {14,17,23,21,23,16,14};
     static const u8 letters[36][7] = {
         {14,17,17,31,17,17,17}, {30,17,17,30,17,17,30},
         {14,17,16,16,16,17,14}, {30,17,17,17,17,17,30},
@@ -78,7 +95,26 @@ static const u8 *glyph(char c)
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
     if (c >= 'A' && c <= 'Z') return letters[c - 'A'];
     if (c >= '0' && c <= '9') return letters[26 + c - '0'];
-    return blank;
+    switch (c) {
+        case ',': return comma;
+        case '.': return period;
+        case ':': return colon;
+        case ';': return semicolon;
+        case '?': return question;
+        case '!': return exclamation;
+        case '-': return dash;
+        case '_': return underscore;
+        case '+': return plus;
+        case '=': return equal;
+        case '/': return slash;
+        case '\\': return backslash;
+        case '(': return lparen;
+        case ')': return rparen;
+        case '\'': return apostrophe;
+        case '"': return quote;
+        case '@': return atsign;
+        default: return blank;
+    }
 }
 
 static void draw_char(frame_buffer *fb, s32 x, s32 y, char c, u32 color, s32 scale)
@@ -103,16 +139,53 @@ static void draw_text(frame_buffer *fb, s32 x, s32 y, const char *text, u32 colo
     s32 start_x = x;
     if (!text) return;
     while (*text) {
-        if (*text == '\n') {
-            x = start_x;
-            y += 10 * scale;
-        } else if (*text == '\t') {
-            x += 24 * scale;
+        unsigned char ch = (unsigned char)*text;
+        if (ch == '\n') {
+            x = start_x; y += 10 * scale; ++text;
+        } else if (ch == '\t') {
+            x += 24 * scale; ++text;
+        } else if (ch < 0x80) {
+            draw_char(fb, x, y, (char)ch, color, scale);
+            x += 6 * scale; ++text;
+        } else if ((ch & 0xE0) == 0xC0 && text[1] &&
+                   (((unsigned char)text[1] & 0xC0) == 0x80)) {
+            unsigned char n = (unsigned char)text[1];
+            u32 cp = ((u32)(ch & 0x1F) << 6) | (u32)(n & 0x3F);
+            char base = '?';
+            int mark = 0;
+            switch (cp) {
+                case 0x00C0: case 0x00C1: case 0x00C2: case 0x00C3:
+                case 0x00E0: case 0x00E1: case 0x00E2: case 0x00E3:
+                    base='A'; mark=(cp==0x00C3||cp==0x00E3)?3:
+                        ((cp==0x00C2||cp==0x00E2)?2:1); break;
+                case 0x00C7: case 0x00E7: base='C'; mark=4; break;
+                case 0x00C8: case 0x00C9: case 0x00CA:
+                case 0x00E8: case 0x00E9: case 0x00EA:
+                    base='E'; mark=(cp==0x00CA||cp==0x00EA)?2:1; break;
+                case 0x00CC: case 0x00CD: case 0x00CE:
+                case 0x00EC: case 0x00ED: case 0x00EE:
+                    base='I'; mark=(cp==0x00CE||cp==0x00EE)?2:1; break;
+                case 0x00D2: case 0x00D3: case 0x00D4: case 0x00D5:
+                case 0x00F2: case 0x00F3: case 0x00F4: case 0x00F5:
+                    base='O'; mark=(cp==0x00D5||cp==0x00F5)?3:
+                        ((cp==0x00D4||cp==0x00F4)?2:1); break;
+                case 0x00D9: case 0x00DA: case 0x00DB:
+                case 0x00F9: case 0x00FA: case 0x00FB:
+                    base='U'; mark=(cp==0x00DB||cp==0x00FB)?2:1; break;
+                default: base='?'; break;
+            }
+            draw_char(fb,x,y,base,color,scale);
+            if (mark==1) fill_rect(fb,x+2*scale,y-2*scale,2*scale,scale,color);
+            else if (mark==2) {
+                fill_rect(fb,x+1*scale,y-2*scale,2*scale,scale,color);
+                fill_rect(fb,x+3*scale,y-3*scale,2*scale,scale,color);
+            } else if (mark==3) fill_rect(fb,x+1*scale,y-2*scale,4*scale,scale,color);
+            else if (mark==4) fill_rect(fb,x+2*scale,y+7*scale,2*scale,scale,color);
+            x += 6 * scale; text += 2;
         } else {
-            draw_char(fb, x, y, *text, color, scale);
-            x += 6 * scale;
+            draw_char(fb,x,y,'?',color,scale);
+            x += 6 * scale; ++text;
         }
-        text++;
         if (x > (s32)g_width - 8 * scale) break;
     }
 }
