@@ -215,11 +215,22 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
                   "ROLAGEM", muted, scale);
 
     fill_rect(fb, 0, (s32)g_height - composer_h, (s32)g_width, composer_h, panel);
+
+    /* Separate editor and send target so a USB mouse can submit visibly. */
     fill_rect(fb, margin, (s32)g_height - composer_h + 10 * scale,
-              (s32)g_width - margin * 2, composer_h - 20 * scale, panel2);
+              (s32)g_width - margin * 2 - 112 * scale,
+              composer_h - 20 * scale, panel2);
     draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
               chat && chat->input[0] ? chat->input : "ESCREVA SUA MENSAGEM...",
               chat && chat->input[0] ? white : muted, scale);
+
+    fill_rect(fb, (s32)g_width - margin - 100 * scale,
+              (s32)g_height - composer_h + 12 * scale,
+              100 * scale, 52 * scale, accent);
+    draw_text(fb, (s32)g_width - margin - 82 * scale,
+              (s32)g_height - composer_h + 29 * scale,
+              "ENVIAR", white, scale);
+
     draw_text(fb, margin, (s32)g_height - 10 * scale,
               status ? status : "X: ENVIAR   O: SAIR   CIMA/BAIXO: HISTORICO",
               muted, scale);
