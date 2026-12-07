@@ -13,6 +13,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
+from plugins.manager import list_plugins, set_plugin_enabled
+
 HOST = os.environ.get("PS3AI_BRIDGE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PS3AI_BRIDGE_PORT", "8765"))
 MODEL = os.environ.get("OPENROUTER_MODEL", "openrouter/free")
@@ -459,7 +461,17 @@ class BridgeHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
+    def _authorized(self):
+        expected_token = os.environ.get("PS3AI_BRIDGE_TOKEN", "")
+        return not expected_token or self.headers.get("X-PS3AI-Token", "") == expected_token
+
     def do_GET(self):
+        if self.path == "/plugins":
+            if not self._authorized():
+                send_json(self, 401, {"ok": False, "error": "unauthorized"})
+                return
+            send_json(self, 200, {"ok": True, "plugins": list_plugins()})
+            return
         if self.path != "/health":
             send_json(self, 404, {"ok": False, "error": "not_found"})
             return
@@ -470,12 +482,33 @@ class BridgeHandler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self):
+        if self.path == "/plugins/toggle":
+            if not self._authorized():
+                send_json(self, 401, {"ok": False, "error": "unauthorized"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 2048:
+                    send_json(self, 413, {"ok": False, "error": "invalid_body_size"})
+                    return
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError, json.JSONDecodeError):
+                send_json(self, 400, {"ok": False, "error": "invalid_json"})
+                return
+            ok, result = set_plugin_enabled(
+                body.get("id") if isinstance(body, dict) else None,
+                body.get("enabled") if isinstance(body, dict) else None)
+            if not ok:
+                send_json(self, 400, {"ok": False, "error": result})
+                return
+            send_json(self, 200, {"ok": True, "plugins": list_plugins()})
+            return
+
         if self.path != "/chat":
             send_json(self, 404, {"ok": False, "error": "not_found"})
             return
 
-        expected_token = os.environ.get("PS3AI_BRIDGE_TOKEN", "")
-        if expected_token and self.headers.get("X-PS3AI-Token", "") != expected_token:
+        if not self._authorized():
             send_json(self, 401, {"ok": False, "error": "unauthorized"})
             return
 
