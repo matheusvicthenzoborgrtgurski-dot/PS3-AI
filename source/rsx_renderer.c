@@ -505,6 +505,91 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
               muted, scale);
 }
 
+static void draw_music_frame(frame_buffer *fb, int selected,
+                              const ps3ai_music_track *tracks,
+                              size_t track_count, const char *status)
+{
+    s32 scale = g_width >= 1600 ? 2 : 1;
+    s32 margin = 28 * scale;
+    s32 header_h = 64 * scale;
+    s32 start_y = 82 * scale;
+    s32 row_h = 48 * scale;
+    s32 footer_h = 34 * scale;
+    s32 visible, first, i, y;
+    char detail[64];
+    const u32 bg = rgb(7, 11, 27);
+    const u32 panel = rgb(16, 24, 47);
+    const u32 panel2 = rgb(23, 34, 62);
+    const u32 aqua = rgb(65, 211, 190);
+    const u32 purple = rgb(116, 82, 202);
+    const u32 white = rgb(235, 243, 252);
+    const u32 muted = rgb(137, 158, 185);
+
+    fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
+    fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
+    fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
+    draw_text(fb, margin, 22 * scale, "PS3 AI / YOUTUBE MUSIC", white, scale);
+    fill_rect(fb, (s32)g_width - margin - 104 * scale, 12 * scale,
+              104 * scale, 38 * scale, panel2);
+    draw_text(fb, (s32)g_width - margin - 86 * scale, 27 * scale,
+              "VOLTAR", aqua, scale);
+
+    visible = ((s32)g_height - start_y - footer_h) / row_h;
+    if (visible < 1) visible = 1;
+    first = selected - visible + 1;
+    if (first < 0) first = 0;
+    if ((size_t)first > track_count) first = 0;
+
+    for (i = 0; i < visible && (size_t)(first + i) < track_count; ++i) {
+        const ps3ai_music_track *track = &tracks[first + i];
+        s32 x = margin;
+        s32 w = (s32)g_width - margin * 2;
+        y = start_y + i * row_h;
+        fill_rect(fb, x, y, w, row_h - 5 * scale,
+                  (first + i) == selected ? aqua : panel2);
+        fill_rect(fb, x + 2 * scale, y + 2 * scale,
+                  w - 4 * scale, row_h - 9 * scale, panel);
+        fill_rect(fb, x + 3 * scale, y + 3 * scale,
+                  3 * scale, row_h - 11 * scale,
+                  (first + i) == selected ? aqua : purple);
+        draw_text(fb, x + 18 * scale, y + 8 * scale,
+                  track->title, white, scale);
+        draw_text(fb, x + 18 * scale, y + 27 * scale,
+                  track->artist, muted, scale);
+        snprintf(detail, sizeof(detail), "%02d:%02d",
+                 track->duration_seconds / 60,
+                 track->duration_seconds % 60);
+        draw_text(fb, x + w - 54 * scale, y + 17 * scale,
+                  detail, aqua, scale);
+    }
+
+    snprintf(detail, sizeof(detail), "FAIXAS IMPORTADAS: %lu",
+             (unsigned long)track_count);
+    draw_text(fb, margin, (s32)g_height - 23 * scale, detail, aqua, scale);
+    draw_text(fb, margin + 190 * scale, (s32)g_height - 23 * scale,
+              status ? status : "SELECIONE UMA FAIXA  |  O: VOLTAR",
+              muted, scale);
+}
+
+void rsx_renderer_draw_music_library(int selected,
+                                     const ps3ai_music_track *tracks,
+                                     size_t track_count, const char *status)
+{
+    frame_buffer *fb;
+    u32 id;
+    if (!g_ready || !tracks) return;
+    id = g_next_buffer;
+    fb = &g_buffers[id];
+    draw_music_frame(fb, selected, tracks, track_count, status);
+    g_cursor_saved_valid[id] = 0;
+    draw_cursor_on(fb, id);
+    if (gcmSetFlip(g_context, (s32)id) == 0) {
+        rsxFlushBuffer(g_context);
+        gcmSetWaitFlip(g_context);
+        g_next_buffer = (id + 1) % RSX_BUFFER_COUNT;
+    }
+}
+
 void rsx_renderer_draw_plugins(int selected, const int enabled[3],
                                const char *status)
 {
