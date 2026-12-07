@@ -6,6 +6,7 @@
 
 int rsx_renderer_init(void);
 void rsx_renderer_draw_chat(const ps3ai_chat *chat, const char *status);
+void rsx_renderer_draw_plugins(int selected, const int enabled[3], const char *status);
 void rsx_renderer_cursor_update(s32 x, s32 y, int visible);
 u32 rsx_renderer_width(void);
 u32 rsx_renderer_height(void);
