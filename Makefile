@@ -1,37 +1,49 @@
-.SUFFIXES:
-
-ifeq ($(strip $(PSL1GHT)),)
-$(error "Please set PSL1GHT to your installed PS3 SDK directory.")
+# PS3-AI - native PSL1GHT build, following the known-good PS3-CHATGPT-HOMEBREW build rules.
+ifneq ($(strip $(PSL1GHT)),)
+else ifneq ($(strip $(PS3DEV)),)
+export PSL1GHT := $(PS3DEV)
+else
+$(error "Set PSL1GHT (and PS3DEV) to your ps3dev installation")
 endif
 
-PREFIX      := ppu
-TARGET      := PS3-AI.self
-TITLE       := PS3 AI - Retro Assistant
-APPID       := PS3AI0001
-CONTENTID   := UP0001-$(APPID)_00-0000000000000000
+TARGET    := PS3-AI
+TITLE     := PS3 AI
+APPID     := PS3AI0001
+CONTENTID := UP0001-$(APPID)_00-0000000000000000
+ICON0     := $(PS3DEV)/bin/ICON0.PNG
+SFOXML    := $(PS3DEV)/bin/sfo.xml
+BUILDDIR  := build
 
-CC          := $(PREFIX)-gcc
-LD          := $(PREFIX)-gcc
+OFILES := \
+    source/main.o \
+    source/app_state.o \
+    source/assistant.o \
+    source/bridge_client.o \
+    source/chat.o \
+    source/commands.o \
+    source/controller.o \
+    source/keyboard_input.o \
+    source/mouse_input.o \
+    source/rsx_renderer.o
 
-CFLAGS      := -Wall -Wextra -O2 -std=gnu99 -I$(PSL1GHT)/ppu/include -Iinclude
-LDFLAGS     := -L$(PSL1GHT)/ppu/lib -lrsx -lgcm_sys -lio -lnet -lsysmodule -lsysutil -lrt -llv2 -lm
+CFLAGS  = -O2 -g -Wall -Wextra -std=gnu99 -mcpu=cell $(MACHDEP) $(LIBPSL1GHT_INC) -I$(PS3DEV)/portlibs/ppu/include -Iinclude
+LDFLAGS = $(MACHDEP) $(LIBPSL1GHT_LIB) -L$(PS3DEV)/portlibs/ppu/lib -Wl,-Map,$(TARGET).map
+LIBS := -lnet -lgcm_sys -lrsx -lsysutil -lio -lsysmodule -lrt -llv2 -lm
 
-MAKE_SELF   := make_self_npdrm
+include $(PSL1GHT)/ppu_rules
+export LD := $(CC)
 
-CFILES      := $(shell find source -name '*.c' -print)
-OFILES      := $(CFILES:.c=.o)
+.PHONY: all pkg dist clean
+all: pkg
+pkg: $(TARGET).pkg
 
-.PHONY: all clean
-all: $(TARGET)
-
-%.o: %.c
-	$(CC) $(CFLAGS) -c $< -o $@
-
-PS3-AI.elf: $(OFILES)
-	$(LD) $(OFILES) $(LDFLAGS) -o $@
-
-PS3-AI.self: PS3-AI.elf
-	$(MAKE_SELF) PS3-AI.elf $@ $(CONTENTID)
+dist: pkg
+	@mkdir -p dist
+	@cp -f $(TARGET).gnpdrm.pkg dist/PS3-AI.pkg
+	@cp -f $(TARGET).pkg dist/PS3-AI-debug.pkg
+	@cd dist && sha256sum *.pkg > SHA256SUMS.txt
+	@ls -l dist
 
 clean:
-	rm -f $(OFILES) PS3-AI.elf PS3-AI.self
+	@rm -rf build dist $(TARGET).elf $(TARGET).self $(TARGET).fake.self \
+	        $(TARGET).pkg $(TARGET).gnpdrm.pkg $(TARGET).map source/*.o source/*.d
