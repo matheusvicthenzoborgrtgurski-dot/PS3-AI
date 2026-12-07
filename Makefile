@@ -14,7 +14,7 @@ CC          := $(PREFIX)-gcc
 LD          := $(PREFIX)-gcc
 
 CFLAGS      := -Wall -Wextra -O2 -std=gnu99 -I$(PSL1GHT)/ppu/include -Iinclude
-LDFLAGS     := -L$(PSL1GHT)/ppu/lib -lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
+LDFLAGS     := -L$(PSL1GHT)/ppu/lib -lrsx -lgcm_sys -lio -lnet -lsysutil -lrt -llv2 -lm
 
 MAKE_SELF   := make_self_npdrm
 
