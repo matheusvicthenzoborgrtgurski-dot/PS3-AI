@@ -36,7 +36,39 @@ int keyboard_input_init(void)
     return 0;
 }
 
-int keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
+static void keyboard_raw_key(u16 raw, ps3ai_chat *chat,
+                             int *send_requested, int *back_requested)
+{
+    switch (raw) {
+        case KB_RAWKEY_ENTER:
+        case KB_RAWKEY_KPAD_ENTER:
+            if (send_requested) *send_requested = 1;
+            break;
+        case KB_RAWKEY_ESC:
+            if (back_requested) *back_requested = 1;
+            break;
+        case KB_RAWKEY_BS:
+        case KB_RAWKEY_DELETE:
+            if (chat && chat->input_length) chat_input_backspace(chat);
+            break;
+        case KB_RAWKEY_UP_ARROW:
+            if (chat) chat_scroll_up(chat, 1);
+            break;
+        case KB_RAWKEY_DOWN_ARROW:
+            if (chat) chat_scroll_down(chat, 1);
+            break;
+        case KB_RAWKEY_PAGE_UP:
+            if (chat) chat_scroll_up(chat, PS3AI_CHAT_VISIBLE_LINES);
+            break;
+        case KB_RAWKEY_PAGE_DOWN:
+            if (chat) chat_scroll_down(chat, PS3AI_CHAT_VISIBLE_LINES);
+            break;
+        default:
+            break;
+    }
+}
+
+int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_requested)
 {
     KbInfo info;
     KbData data;
@@ -44,6 +76,7 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
     int changed = 0;
 
     if (send_requested) *send_requested = 0;
+    if (back_requested) *back_requested = 0;
     if (!chat || !g_keyboard_ready) return 0;
 
     memset(&info, 0, sizeof(info));
@@ -66,15 +99,27 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested)
     }
 
     memset(&data, 0, sizeof(data));
-    if (ioKbRead((u32)g_keyboard_port, &data) != 0 || data.nb_keycode <= 0) return 0;
+    if (ioKbRead((u32)g_keyboard_port, &data) != 0 || data.nb_keycode <= 0)
+        return 0;
 
     for (i = 0; i < (u32)data.nb_keycode && i < MAX_KEYCODES; ++i) {
         u16 key = data.keycode[i];
 
-        if (key == '\r' || key == '\n') {
+        if (key == 0)
+            continue;
+
+        if (key & KB_RAWDAT) {
+            keyboard_raw_key((u16)(key & ~KB_RAWDAT), chat,
+                             send_requested, back_requested);
+        } else if (key == '\r' || key == '\n') {
             if (send_requested) *send_requested = 1;
         } else if (key == '\b' || key == 0x7f) {
-            if (chat->input_length) { chat_input_backspace(chat); changed = 1; }
+            if (chat->input_length) {
+                chat_input_backspace(chat);
+                changed = 1;
+            }
+        } else if (key == 0x1b) {
+            if (back_requested) *back_requested = 1;
         } else if (key >= 32 && key <= 126) {
             char character[2];
             character[0] = (char)key;
