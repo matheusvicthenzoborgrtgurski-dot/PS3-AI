@@ -1,15 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-
-static void boot_log(const char *stage, int code)
-{
-    FILE *log = fopen("/dev_hdd0/tmp/PS3AI_BOOT.log", "a");
-    if (log) {
-        fprintf(log, "%s: %d\n", stage, code);
-        fclose(log);
-    }
-}
+#include <sys/stat.h>
 #include <sysutil/sysutil.h>
 
 #include "controller.h"
@@ -18,6 +10,21 @@ static void boot_log(const char *stage, int code)
 #include "keyboard_input.h"
 #include "rsx_renderer.h"
 #include "bridge_client.h"
+
+static void boot_log(const char *stage, int code)
+{
+    FILE *log;
+
+    mkdir("/dev_hdd0/tmp", 0777);
+    log = fopen("/dev_hdd0/tmp/PS3AI_BOOT.log", "a");
+    if (!log)
+        log = fopen("/dev_hdd0/game/PS3AI0001/USRDIR/PS3AI_BOOT.log", "a");
+    if (log) {
+        fprintf(log, "%s: %d\n", stage, code);
+        fflush(log);
+        fclose(log);
+    }
+}
 
 static volatile int g_exit_requested;
 
@@ -72,6 +79,7 @@ int main(int argc, const char *argv[])
     (void)argc;
     (void)argv;
     remove("/dev_hdd0/tmp/PS3AI_BOOT.log");
+    remove("/dev_hdd0/game/PS3AI0001/USRDIR/PS3AI_BOOT.log");
     boot_log("START", 0);
     memset(&mouse, 0, sizeof(mouse));
     chat_init(&chat);
@@ -93,12 +101,18 @@ int main(int argc, const char *argv[])
 
     controller_ready = (controller_init() == 0);
     boot_log("CONTROLLER_INIT", controller_ready);
+    if (!controller_ready) {
+        boot_log("EXIT_CONTROLLER", 1);
+        sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
+        bridge_client_shutdown();
+        return 2;
+    }
 
     renderer_result = rsx_renderer_init();
     boot_log("RSX_INIT", renderer_result);
     if (renderer_result != 0) {
         boot_log("EXIT_RSX", renderer_result);
-        if (controller_ready) controller_shutdown();
+        controller_shutdown();
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
         bridge_client_shutdown();
         return 3;
@@ -171,7 +185,7 @@ int main(int argc, const char *argv[])
         mouse_input_shutdown();
     bridge_client_shutdown();
     rsx_renderer_shutdown();
-    if (controller_ready) controller_shutdown();
+    controller_shutdown();
     boot_log("NORMAL_EXIT", 0);
     sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
     return 0;
