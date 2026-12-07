@@ -122,27 +122,27 @@ def _rss_search(url, params, engine):
 
 
 def _is_relevant_result(item, question):
-    """Reject search hits that do not match the subject of the user's query."""
-    text = " ".join((
-        item.get("title", ""), item.get("url", ""), item.get("snippet", "")
-    )).lower()
+    """Require concrete PS3 homebrew terms, not generic PlayStation mentions."""
+    title = item.get("title", "").lower()
+    url = item.get("url", "").lower()
+    snippet = item.get("snippet", "").lower()
+    text = " ".join((title, url, snippet))
     q = question.lower()
     ps3_topic = any(term in q for term in (
         "ps3", "playstation", "homebrew", "hen", "cfw", "webman", "multiman"
     ))
-    if ps3_topic:
-        has_ps3 = any(term in text for term in (
-            "ps3", "playstation 3", "playstation", "psx-place",
-            "brewology", "psx-place.com"
-        ))
-        has_homebrew_context = any(term in text for term in (
-            "homebrew", "hen", "cfw", "firmware", "brewology",
-            "pkg", "plugin", "utility", "utilities", "tool", "release",
-            "update", "mod", "jailbreak"
-        ))
-        return has_ps3 and has_homebrew_context
-    return True
+    if not ps3_topic:
+        return True
 
+    # These are specific homebrew names, exploit/community sites, or terms.
+    strong_terms = (
+        "homebrew", "ps3 hen", "hen 4.", "custom firmware", " ps3 cfw",
+        "webman mod", "webman", "multiman", "multi man", "irisman",
+        "brewology", "psx-place", "ps3xploit", "evilnat", "ferrox",
+        "rebug", "pkg installer", "homebrew enabler", "plugin manager",
+        "ps3 homebrew"
+    )
+    return any(term in text for term in strong_terms)
 
 def _keep_relevant(results, question):
     kept = []
@@ -202,7 +202,7 @@ def search_web(question):
     if ps3_topic:
         year_match = re.search(r"\b20\d{2}\b", question)
         year = year_match.group(0) if year_match else str(datetime.now().year)
-        search_query = "PS3 PlayStation 3 homebrew tools releases updates " + year
+        search_query = '"PS3 homebrew" OR "PS3 HEN" OR "PS3 CFW" OR WebMAN OR multiMAN OR IrisMAN ' + year
     else:
         search_query = query
 
