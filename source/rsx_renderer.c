@@ -241,29 +241,51 @@ static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
     }
     if (max_chars < 8) max_chars = 8;
     if (max_chars > 95) max_chars = 95;
+
     while (*p && count < 16) {
         u32 used = 0;
+        u32 glyphs = 0;
+        u32 last_space_used = 0;
         const char *last_space = NULL;
-        while (*p && *p != '\n' && used < max_chars) {
-            lines[count][used++] = *p;
-            if (*p == ' ') last_space = p;
-            ++p;
+
+        /* Keep UTF-8 sequences intact when wrapping chat lines. */
+        while (*p && *p != '\n' && glyphs < max_chars) {
+            u32 bytes = 1;
+            unsigned char ch = (unsigned char)p[0];
+            if ((ch & 0xE0) == 0xC0 && p[1] &&
+                (((unsigned char)p[1] & 0xC0) == 0x80)) bytes = 2;
+            else if ((ch & 0xF0) == 0xE0 && p[1] && p[2] &&
+                     (((unsigned char)p[1] & 0xC0) == 0x80) &&
+                     (((unsigned char)p[2] & 0xC0) == 0x80)) bytes = 3;
+            else if ((ch & 0xF8) == 0xF0 && p[1] && p[2] && p[3] &&
+                     (((unsigned char)p[1] & 0xC0) == 0x80) &&
+                     (((unsigned char)p[2] & 0xC0) == 0x80) &&
+                     (((unsigned char)p[3] & 0xC0) == 0x80)) bytes = 4;
+
+            if (used + bytes > 95) break;
+            if (ch == ' ') {
+                last_space = p;
+                last_space_used = used;
+            }
+            memcpy(&lines[count][used], p, bytes);
+            used += bytes;
+            p += bytes;
+            ++glyphs;
         }
-        if (*p && *p != '\n' && used == max_chars && last_space &&
-            last_space >= p - (s32)used) {
-            u32 keep = (u32)(last_space - (p - used));
+
+        if (*p && *p != '\n' && glyphs >= max_chars && last_space) {
             p = last_space + 1;
-            used = keep;
+            used = last_space_used;
         } else if (*p == '\n') {
             ++p;
         }
+
         while (used && lines[count][used - 1] == ' ') --used;
         lines[count][used] = '\0';
         if (used || count == 0) ++count;
     }
     return count ? count : 1;
 }
-
 static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char *status)
 {
     u32 count;
