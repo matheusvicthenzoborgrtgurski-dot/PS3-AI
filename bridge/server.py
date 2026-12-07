@@ -13,7 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
-from plugins.manager import list_plugins, set_plugin_enabled
+from plugins.manager import list_plugins, plugin_enabled, set_plugin_enabled
 
 HOST = os.environ.get("PS3AI_BRIDGE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PS3AI_BRIDGE_PORT", "8765"))
@@ -307,7 +307,7 @@ def search_web(question):
     ps3_topic = any(term in question.lower() for term in (
         "ps3", "playstation", "homebrew", "hen", "cfw", "webman", "multiman"
     ))
-    if ps3_topic:
+    if ps3_topic and plugin_enabled("brewology"):
         try:
             direct = search_brewology()
             direct = _keep_relevant(direct, question)
@@ -567,7 +567,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         search_results = []
         stored_results = search_knowledge(question)
         search_error = False
-        if wants_web_search(question):
+        if wants_web_search(question) and plugin_enabled("web_search"):
             try:
                 search_results = search_web(question)
             except (HTTPError, URLError, TimeoutError, ValueError):
@@ -590,7 +590,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 context += "\nA pesquisa nao encontrou resultados utilizaveis. Nao invente fontes."
 
         github_results = []
-        if wants_web_search(question):
+        if wants_web_search(question) and plugin_enabled("github"):
             try:
                 github_results = search_github(question)
             except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
