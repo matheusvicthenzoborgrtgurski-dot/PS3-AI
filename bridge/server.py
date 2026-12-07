@@ -69,7 +69,11 @@ class BrewologyParser(HTMLParser):
             href = attrs.get("href", "")
             if href.startswith("/"):
                 href = "https://store.brewology.com" + href
-            if href.startswith("https://store.brewology.com/"):
+            path = urlparse(href).path
+            # Ignore navigation links; release detail pages use /ps3/<slug>/.
+            if (href.startswith("https://store.brewology.com/")
+                    and path.startswith("/ps3/")
+                    and len(path.strip("/").split("/")) >= 2):
                 self.current = {"title": "", "url": href, "snippet": ""}
                 self.items.append(self.current)
 
