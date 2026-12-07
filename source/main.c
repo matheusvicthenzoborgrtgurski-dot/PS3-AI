@@ -28,6 +28,14 @@ static void boot_log(const char *stage, int code)
 
 static volatile int g_exit_requested;
 
+/*
+ * Keep large application state in BSS, not on the PPU main thread stack.
+ * The chat history is over 12 KB; allocating it in main() can overflow the
+ * small homebrew startup stack before the first boot log is written.
+ */
+static ps3ai_chat g_chat;
+static ps3ai_mouse_state g_mouse;
+
 static void system_event_handler(u64 status, u64 param, void *userdata)
 {
     (void)param;
@@ -63,8 +71,8 @@ static void submit_message(ps3ai_chat *chat, int bridge_ready, int *dirty)
 
 int main(int argc, const char *argv[])
 {
-    ps3ai_chat chat;
-    ps3ai_mouse_state mouse;
+    ps3ai_chat *chat = &g_chat;
+    ps3ai_mouse_state *mouse = &g_mouse;
     u32 previous_buttons = 0;
     int mouse_ready;
     int keyboard_ready;
@@ -81,15 +89,15 @@ int main(int argc, const char *argv[])
     remove("/dev_hdd0/tmp/PS3AI_BOOT.log");
     remove("/dev_hdd0/game/PS3AI0001/USRDIR/PS3AI_BOOT.log");
     boot_log("START", 0);
-    memset(&mouse, 0, sizeof(mouse));
-    chat_init(&chat);
-    chat_add_message(&chat, PS3AI_CHAT_ASSISTANT,
+    memset(mouse, 0, sizeof(*mouse));
+    chat_init(chat);
+    chat_add_message(chat, PS3AI_CHAT_ASSISTANT,
                      "Ola! Sou a PS3 AI. Envie uma mensagem para conversar.");
 
     bridge_ready = (bridge_client_init() == 0);
     boot_log("BRIDGE_INIT", bridge_ready);
     if (!bridge_ready)
-        chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
+        chat_add_message(chat, PS3AI_CHAT_SYSTEM,
             "Ponte offline ou token ausente. Consulte o guia de configuracao.");
 
     if (sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0,
@@ -122,7 +130,7 @@ int main(int argc, const char *argv[])
     mouse_ready = (mouse_input_init() == 0);
     keyboard_ready = (keyboard_input_init() == 0);
     boot_log("INPUT_READY", (keyboard_ready ? 1 : 0) | (mouse_ready ? 2 : 0));
-    rsx_renderer_draw_chat(&chat, status);
+    rsx_renderer_draw_chat(chat, status);
     boot_log("FIRST_FRAME", 0);
     dirty = 0;
 
@@ -131,9 +139,9 @@ int main(int argc, const char *argv[])
         u32 pressed = buttons & ~previous_buttons;
 
         if (keyboard_ready) {
-            if (keyboard_input_poll(&chat, &keyboard_send)) dirty = 1;
+            if (keyboard_input_poll(chat, &keyboard_send)) dirty = 1;
             if (keyboard_send) {
-                submit_message(&chat, bridge_ready, &dirty);
+                submit_message(chat, bridge_ready, &dirty);
                 keyboard_send = 0;
             }
         }
@@ -141,36 +149,36 @@ int main(int argc, const char *argv[])
         if (pressed & PS3AI_BTN_BACK) {
             g_exit_requested = 1;
         } else if (pressed & PS3AI_BTN_UP) {
-            chat_scroll_up(&chat, 1);
+            chat_scroll_up(chat, 1);
             dirty = 1;
         } else if (pressed & PS3AI_BTN_DOWN) {
-            chat_scroll_down(&chat, 1);
+            chat_scroll_down(chat, 1);
             dirty = 1;
         } else if (pressed & PS3AI_BTN_SELECT) {
-            chat_clear(&chat);
-            chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
+            chat_clear(chat);
+            chat_add_message(chat, PS3AI_CHAT_SYSTEM,
                              "Historico limpo.");
             dirty = 1;
         } else if (pressed & PS3AI_BTN_CONFIRM) {
-            submit_message(&chat, bridge_ready, &dirty);
+            submit_message(chat, bridge_ready, &dirty);
         }
 
         if (mouse_ready &&
-            mouse_input_poll(&mouse, rsx_renderer_width(),
+            mouse_input_poll(mouse, rsx_renderer_width(),
                              rsx_renderer_height())) {
-            rsx_renderer_cursor_update(mouse.x, mouse.y, mouse.connected);
-            if ((mouse.pressed & 1u) &&
-                mouse.y >= (s32)rsx_renderer_height() - 100)
-                submit_message(&chat, bridge_ready, &dirty);
+            rsx_renderer_cursor_update(mouse->x, mouse->y, mouse->connected);
+            if ((mouse->pressed & 1u) &&
+                mouse->y >= (s32)rsx_renderer_height() - 100)
+                submit_message(chat, bridge_ready, &dirty);
         }
 
         if (bridge_client_poll(network_reply, sizeof(network_reply))) {
-            chat_add_message(&chat, PS3AI_CHAT_ASSISTANT, network_reply);
+            chat_add_message(chat, PS3AI_CHAT_ASSISTANT, network_reply);
             dirty = 1;
         }
 
         if (dirty) {
-            rsx_renderer_draw_chat(&chat, status);
+            rsx_renderer_draw_chat(chat, status);
             dirty = 0;
         }
 
