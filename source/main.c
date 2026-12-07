@@ -1,6 +1,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+static void boot_log(const char *stage, int code)
+{
+    FILE *log = fopen("/dev_hdd0/tmp/PS3AI_BOOT.log", "a");
+    if (log) {
+        fprintf(log, "%s: %d\\n", stage, code);
+        fclose(log);
+    }
+}
 #include <sysutil/sysutil.h>
 
 #include "controller.h"
@@ -55,43 +64,52 @@ int main(int argc, const char *argv[])
     int keyboard_send = 0;
     int dirty = 1;
     int bridge_ready;
+    int controller_ready;
+    int renderer_result;
     char network_reply[PS3AI_CHAT_MESSAGE_SIZE];
     const char *status = "USB: DIGITAR/ENTER   X: ENVIAR   O: SAIR";
 
     (void)argc;
     (void)argv;
+    remove("/dev_hdd0/tmp/PS3AI_BOOT.log");
+    boot_log("START", 0);
     memset(&mouse, 0, sizeof(mouse));
     chat_init(&chat);
     chat_add_message(&chat, PS3AI_CHAT_ASSISTANT,
                      "Ola! Sou a PS3 AI. Envie uma mensagem para conversar.");
 
     bridge_ready = (bridge_client_init() == 0);
+    boot_log("BRIDGE_INIT", bridge_ready);
     if (!bridge_ready)
         chat_add_message(&chat, PS3AI_CHAT_SYSTEM,
             "Ponte offline ou token ausente. Consulte o guia de configuracao.");
 
     if (sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0,
                                 system_event_handler, NULL) != 0) {
+        boot_log("SYSUTIL_CALLBACK_FAIL", 1);
         bridge_client_shutdown();
         return 1;
     }
 
-    if (controller_init() != 0) {
-        sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
-        bridge_client_shutdown();
-        return 2;
-    }
+    controller_ready = (controller_init() == 0);
+    boot_log("CONTROLLER_INIT", controller_ready);
 
-    if (rsx_renderer_init() != 0) {
-        controller_shutdown();
+    renderer_result = rsx_renderer_init();
+    boot_log("RSX_INIT", renderer_result);
+    if (renderer_result != 0) {
+        boot_log("EXIT_RS X", renderer_result);
+        if (controller_ready) controller_shutdown();
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
         bridge_client_shutdown();
         return 3;
     }
+    boot_log("RSX_READY", 0);
 
     mouse_ready = (mouse_input_init() == 0);
     keyboard_ready = (keyboard_input_init() == 0);
+    boot_log("INPUT_READY", (keyboard_ready ? 1 : 0) | (mouse_ready ? 2 : 0));
     rsx_renderer_draw_chat(&chat, status);
+    boot_log("FIRST_FRAME", 0);
     dirty = 0;
 
     while (!g_exit_requested) {
@@ -153,7 +171,8 @@ int main(int argc, const char *argv[])
         mouse_input_shutdown();
     bridge_client_shutdown();
     rsx_renderer_shutdown();
-    controller_shutdown();
+    if (controller_ready) controller_shutdown();
+    boot_log("NORMAL_EXIT", 0);
     sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
     return 0;
 }
