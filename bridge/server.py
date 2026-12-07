@@ -38,6 +38,24 @@ class BridgeHandler(BaseHTTPRequestHandler):
         # Avoid logging request bodies, messages, or credentials.
         sys.stderr.write("[PS3AI] " + (fmt % args) + "\n")
 
+    def do_HEAD(self):
+        # Older browsers (including the PS3 browser) may probe a URL with HEAD.
+        # Return the same health headers as GET, but correctly omit the body.
+        if self.path != "/health":
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+        raw = json.dumps({
+            "ok": True, "provider": "openrouter", "model": MODEL
+        }, ensure_ascii=False).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(raw)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
     def do_GET(self):
         if self.path != "/health":
             send_json(self, 404, {"ok": False, "error": "not_found"})
