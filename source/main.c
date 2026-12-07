@@ -16,6 +16,9 @@ static s32 g_sysutil_slot = -1;
 
 static ps3ai_chat g_chat;
 static ps3ai_mouse_state g_mouse;
+static int g_plugins_screen;
+static int g_selected_plugin;
+static int g_plugin_states[3] = {1, 1, 1};
 
 static void sysutil_callback(u64 status, u64 param, void *userdata)
 {
@@ -125,6 +128,9 @@ int main(void)
     }
     status[sizeof(status) - 1] = '\0';
 
+    if (bridge_ready && bridge_client_plugins(g_plugin_states) != 0)
+        strncpy(status, "PLUGINS: CELULAR INDISPONIVEL", sizeof(status) - 1);
+
     register_sysutil_callback();
 
     /* Draw the first complete frame before entering the input loop. */
@@ -148,24 +154,49 @@ int main(void)
         pressed = buttons & ~((u32)previous_buttons);
         previous_buttons = (int)buttons;
 
-        if (pressed & PS3AI_BTN_BACK)
-            g_quit_requested = 1;
-
-        if (pressed & PS3AI_BTN_UP)
-            chat_scroll_up(&g_chat, 1);
-        if (pressed & PS3AI_BTN_DOWN)
-            chat_scroll_down(&g_chat, 1);
-        if (pressed & PS3AI_BTN_L1)
-            chat_scroll_up(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
-        if (pressed & PS3AI_BTN_R1)
-            chat_scroll_down(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
-        if (pressed & PS3AI_BTN_CONFIRM)
-            send_requested = 1;
+        if (g_plugins_screen) {
+            if (pressed & PS3AI_BTN_BACK) {
+                g_plugins_screen = 0;
+                strncpy(status, "CONVERSA", sizeof(status) - 1);
+            }
+            if (pressed & PS3AI_BTN_UP)
+                g_selected_plugin = (g_selected_plugin + 3) % 4;
+            if (pressed & PS3AI_BTN_DOWN)
+                g_selected_plugin = (g_selected_plugin + 1) % 4;
+            if ((pressed & PS3AI_BTN_CONFIRM) && g_selected_plugin < 3) {
+                int next_state = !g_plugin_states[g_selected_plugin];
+                if (bridge_client_plugin_toggle(g_selected_plugin, next_state,
+                                                g_plugin_states) == 0)
+                    strncpy(status, "PLUGIN ATUALIZADO", sizeof(status) - 1);
+                else
+                    strncpy(status, "ERRO AO ATUALIZAR PLUGIN", sizeof(status) - 1);
+            }
+        } else {
+            if (pressed & PS3AI_BTN_BACK)
+                g_quit_requested = 1;
+            if (pressed & PS3AI_BTN_START) {
+                g_plugins_screen = 1;
+                if (bridge_ready)
+                    (void)bridge_client_plugins(g_plugin_states);
+            }
+            if (pressed & PS3AI_BTN_UP)
+                chat_scroll_up(&g_chat, 1);
+            if (pressed & PS3AI_BTN_DOWN)
+                chat_scroll_down(&g_chat, 1);
+            if (pressed & PS3AI_BTN_L1)
+                chat_scroll_up(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
+            if (pressed & PS3AI_BTN_R1)
+                chat_scroll_down(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
+            if (pressed & PS3AI_BTN_CONFIRM)
+                send_requested = 1;
+        }
 
         if (keyboard_ready)
             (void)keyboard_input_poll(&g_chat, &send_requested, &back_requested);
-        if (back_requested)
-            g_quit_requested = 1;
+        if (back_requested) {
+            if (g_plugins_screen) g_plugins_screen = 0;
+            else g_quit_requested = 1;
+        }
 
         if (mouse_ready) {
             mouse_changed = mouse_input_poll(&g_mouse,
@@ -173,22 +204,57 @@ int main(void)
             if ((g_mouse.pressed & 0x03u) != 0) {
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
                 s32 margin = 28 * scale;
-                s32 composer_h = 76 * scale;
-                s32 button_x = (s32)rsx_renderer_width() - margin - 100 * scale;
-                s32 button_y = (s32)rsx_renderer_height() - composer_h + 12 * scale;
-                s32 button_w = 100 * scale;
-                s32 button_h = 52 * scale;
-
-                if (g_mouse.x >= button_x && g_mouse.x < button_x + button_w &&
-                    g_mouse.y >= button_y && g_mouse.y < button_y + button_h)
-                    send_requested = 1;
+                if (g_plugins_screen) {
+                    s32 chat_x = margin;
+                    s32 chat_y = 12 * scale;
+                    s32 chat_w = 84 * scale;
+                    s32 start_y = 76 * scale;
+                    s32 card_h = 64 * scale;
+                    s32 gap = 6 * scale;
+                    int i;
+                    if (g_mouse.x >= chat_x && g_mouse.x < chat_x + chat_w &&
+                        g_mouse.y >= chat_y && g_mouse.y < chat_y + 32 * scale) {
+                        g_plugins_screen = 0;
+                    } else {
+                        for (i = 0; i < 4; ++i) {
+                            s32 y = start_y + i * (card_h + gap);
+                            s32 bx = (s32)rsx_renderer_width() - margin - 116 * scale;
+                            if (g_mouse.y >= y && g_mouse.y < y + card_h) {
+                                g_selected_plugin = i;
+                                if (i < 3 && g_mouse.x >= bx) {
+                                    int next_state = !g_plugin_states[i];
+                                    if (bridge_client_plugin_toggle(i, next_state,
+                                                                    g_plugin_states) == 0)
+                                        strncpy(status, "PLUGIN ATUALIZADO", sizeof(status) - 1);
+                                    else
+                                        strncpy(status, "ERRO AO ATUALIZAR PLUGIN", sizeof(status) - 1);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    s32 tab_x = (s32)rsx_renderer_width() - margin - 150 * scale;
+                    if (g_mouse.x >= tab_x && g_mouse.y < 62 * scale) {
+                        g_plugins_screen = 1;
+                        if (bridge_ready)
+                            (void)bridge_client_plugins(g_plugin_states);
+                    } else {
+                        s32 composer_h = 76 * scale;
+                        s32 button_x = (s32)rsx_renderer_width() - margin - 100 * scale;
+                        s32 button_y = (s32)rsx_renderer_height() - composer_h + 12 * scale;
+                        if (g_mouse.x >= button_x && g_mouse.x < button_x + 100 * scale &&
+                            g_mouse.y >= button_y && g_mouse.y < button_y + 52 * scale)
+                            send_requested = 1;
+                    }
+                }
             }
             if (mouse_changed)
                 rsx_renderer_cursor_update(g_mouse.x, g_mouse.y,
                                            g_mouse.connected);
         }
 
-        if (send_requested)
+        if (!g_plugins_screen && send_requested)
             send_chat_message(bridge_ready, bridge_init_rc, status, sizeof(status));
 
         if (bridge_ready && bridge_client_poll(reply, sizeof(reply))) {
@@ -197,8 +263,12 @@ int main(void)
             status[sizeof(status) - 1] = '\0';
         }
 
-        if (!g_quit_requested)
-            rsx_renderer_draw_chat(&g_chat, status);
+        if (!g_quit_requested) {
+            if (g_plugins_screen)
+                rsx_renderer_draw_plugins(g_selected_plugin, g_plugin_states, status);
+            else
+                rsx_renderer_draw_chat(&g_chat, status);
+        }
 
         usleep(16000);
     }
