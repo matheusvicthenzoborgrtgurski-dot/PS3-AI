@@ -184,6 +184,7 @@ static void network_worker(void *arg)
         }
         g_state = 2;
     }
+    sysThreadExit(0);
 }
 
 int bridge_client_init(void)
