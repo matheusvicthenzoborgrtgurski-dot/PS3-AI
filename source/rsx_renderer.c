@@ -191,19 +191,9 @@ static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
     return count ? count : 1;
 }
 
-static void draw_wrapped_message(frame_buffer *fb, s32 x, s32 y,
-                                 const char *text, u32 color,
-                                 s32 scale, u32 max_chars)
-{
-    char lines[16][96];
-    u32 i, count = wrap_message(text, lines, max_chars);
-    for (i = 0; i < count; ++i)
-        draw_text(fb, x, y + (s32)i * 10 * scale, lines[i], color, scale);
-}
-
 static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char *status)
 {
-    u32 i, count;
+    u32 count;
     s32 scale = g_width >= 1200 ? 2 : 1;
     s32 margin = (s32)(28 * scale);
     s32 header_h = (s32)(62 * scale);
@@ -221,8 +211,8 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
     fill_rect(fb, margin, header_h - 3, (s32)g_width - margin * 2, 3, accent);
     draw_text(fb, margin, (s32)(22 * scale), "PS3 AI  /  CONVERSA", white, scale);
-    draw_text(fb, (s32)g_width - (s32)(190 * scale),
-              (s32)(24 * scale), "OFFLINE", muted, scale);
+    draw_text(fb, (s32)g_width - (s32)(150 * scale),
+              (s32)(24 * scale), "CHAT", muted, scale);
 
     /* Conversation area. The composer stays fixed at the bottom. */
     fill_rect(fb, margin, header_h + margin / 2,
