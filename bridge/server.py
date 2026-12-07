@@ -121,12 +121,52 @@ def _rss_search(url, params, engine):
     return results
 
 
+def _is_relevant_result(item, question):
+    """Reject search hits that do not match the subject of the user's query."""
+    text = " ".join((
+        item.get("title", ""), item.get("url", ""), item.get("snippet", "")
+    )).lower()
+    q = question.lower()
+    ps3_topic = any(term in q for term in (
+        "ps3", "playstation", "homebrew", "hen", "cfw", "webman", "multiman"
+    ))
+    if ps3_topic:
+        has_ps3 = any(term in text for term in (
+            "ps3", "playstation 3", "playstation", "psx-place",
+            "brewology", "psx-place.com"
+        ))
+        has_homebrew_context = any(term in text for term in (
+            "homebrew", "hen", "cfw", "firmware", "brewology",
+            "pkg", "plugin", "utility", "utilities", "tool", "release",
+            "update", "mod", "jailbreak"
+        ))
+        return has_ps3 and has_homebrew_context
+    return True
+
+
+def _keep_relevant(results, question):
+    kept = []
+    seen = set()
+    for item in results:
+        if not _is_relevant_result(item, question):
+            continue
+        url = item.get("url", "")
+        if url in seen:
+            continue
+        seen.add(url)
+        kept.append(item)
+        if len(kept) >= MAX_SEARCH_RESULTS:
+            break
+    return kept
+
+
 def search_web(question):
-    """Free public search fallback chain; no paid search APIs are used."""
+    """Free public search fallback chain with basic topic relevance checks."""
     if not WEB_SEARCH_ENABLED:
         return []
     query = question.strip()[:300]
     errors = []
+
     # 1) DuckDuckGo HTML
     try:
         request = Request(
@@ -138,40 +178,51 @@ def search_web(question):
         parser = SearchParser()
         parser.feed(page)
         results = []
-        seen = set()
         for item in parser.items:
             url = item.get("url", "").strip()
             title = re.sub(r"\s+", " ", item.get("title", "")).strip()
             snippet = re.sub(r"\s+", " ", item.get("snippet", "")).strip()
-            if not url.startswith(("http://", "https://")) or url in seen or not title:
+            if not url.startswith(("http://", "https://")) or not title:
                 continue
-            seen.add(url)
             results.append({
                 "title": title[:180], "url": url[:700],
                 "snippet": snippet[:500], "engine": "DuckDuckGo"
             })
-            if len(results) >= MAX_SEARCH_RESULTS:
-                break
+        results = _keep_relevant(results, question)
         if results:
             return results
     except (HTTPError, URLError, TimeoutError, ValueError) as exc:
         errors.append("DuckDuckGo: " + str(exc))
 
-    # 2) Bing RSS: public RSS endpoint, no paid API key.
+    # Search technical PS3 topics in English as well: many release pages are
+    # indexed under English terminology even when the user asks in Portuguese.
+    ps3_topic = any(term in question.lower() for term in (
+        "ps3", "playstation", "homebrew", "hen", "cfw", "webman", "multiman"
+    ))
+    if ps3_topic:
+        year_match = re.search(r"\b20\d{2}\b", question)
+        year = year_match.group(0) if year_match else str(datetime.now().year)
+        search_query = "PS3 PlayStation 3 homebrew tools releases updates " + year
+    else:
+        search_query = query
+
+    # 2) Bing RSS, accepting only hits related to the requested subject.
     try:
-        results = _rss_search(BING_RSS_URL, {"q": query}, "Bing RSS")
+        results = _rss_search(BING_RSS_URL, {"q": search_query}, "Bing RSS")
+        results = _keep_relevant(results, question)
         if results:
             return results
     except (HTTPError, URLError, TimeoutError, ValueError, ET.ParseError) as exc:
         errors.append("Bing RSS: " + str(exc))
 
-    # 3) Google News RSS: free news-only fallback for recent developments.
+    # 3) Google News RSS, also filtered for topic relevance.
     try:
         results = _rss_search(
             GOOGLE_NEWS_RSS_URL,
-            {"q": query, "hl": "pt-BR", "gl": "BR", "ceid": "BR:pt-419"},
+            {"q": search_query, "hl": "en-US", "gl": "US", "ceid": "US:en"},
             "Google News RSS"
         )
+        results = _keep_relevant(results, question)
         if results:
             return results
     except (HTTPError, URLError, TimeoutError, ValueError, ET.ParseError) as exc:
