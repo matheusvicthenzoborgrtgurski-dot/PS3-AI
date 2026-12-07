@@ -400,8 +400,8 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
     s32 margin = 28 * scale;
     s32 header_h = 62 * scale;
     s32 start_y = 76 * scale;
-    s32 card_h = 64 * scale;
-    s32 gap = 6 * scale;
+    s32 card_h = 56 * scale;
+    s32 gap = 5 * scale;
     s32 i, y;
     const u32 bg = rgb(8, 13, 29);
     const u32 panel = rgb(17, 25, 48);
@@ -413,7 +413,7 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
 
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
-    draw_text(fb, margin, 22 * scale, "PS3 AI  /  PLUGINS", white, scale);
+    draw_text(fb, margin + 100 * scale, 22 * scale, "PS3 AI / PLUGINS", white, scale);
     fill_rect(fb, margin, header_h - 3, (s32)g_width - margin * 2, 3, accent);
     fill_rect(fb, margin, 12 * scale, 84 * scale, 32 * scale, panel2);
     draw_text(fb, margin + 18 * scale, 23 * scale, "CHAT", muted, scale);
