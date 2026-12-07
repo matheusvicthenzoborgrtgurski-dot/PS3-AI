@@ -75,8 +75,6 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
     u32 i;
     int changed = 0;
 
-    if (send_requested) *send_requested = 0;
-    if (back_requested) *back_requested = 0;
     if (!chat || !g_keyboard_ready) return 0;
 
     memset(&info, 0, sizeof(info));
