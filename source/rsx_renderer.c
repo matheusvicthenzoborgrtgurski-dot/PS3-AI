@@ -247,7 +247,6 @@ static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
         u32 glyphs = 0;
         u32 last_space_used = 0;
         const char *last_space = NULL;
-
         /* Keep UTF-8 sequences intact when wrapping chat lines. */
         while (*p && *p != '\n' && glyphs < max_chars) {
             u32 bytes = 1;
@@ -290,104 +289,134 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
 {
     u32 count;
     s32 scale = g_width >= 1200 ? 2 : 1;
-    s32 margin = (s32)(28 * scale);
-    s32 header_h = (s32)(62 * scale);
-    s32 composer_h = (s32)(76 * scale);
-    s32 line_h = (s32)(34 * scale);
+    s32 margin = 28 * scale;
+    s32 header_h = 64 * scale;
+    s32 composer_h = 82 * scale;
+    s32 line_h = 12 * scale;
     s32 y;
-    const u32 bg = rgb(8, 13, 29);
-    const u32 panel = rgb(17, 25, 48);
-    const u32 panel2 = rgb(23, 34, 61);
-    const u32 accent = rgb(71, 164, 222);
-    const u32 white = rgb(232, 240, 250);
-    const u32 muted = rgb(139, 158, 184);
+    s32 plugin_x = (s32)g_width - margin - 150 * scale;
+    const u32 bg = rgb(7, 11, 27);
+    const u32 panel = rgb(16, 24, 47);
+    const u32 panel2 = rgb(23, 34, 62);
+    const u32 aqua = rgb(65, 211, 190);
+    const u32 purple = rgb(116, 82, 202);
+    const u32 white = rgb(235, 243, 252);
+    const u32 muted = rgb(137, 158, 185);
 
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
-    fill_rect(fb, margin, header_h - 3, (s32)g_width - margin * 2, 3, accent);
-    draw_text(fb, margin, (s32)(22 * scale), "PS3 AI  /  CONVERSA", white, scale);
-    draw_text(fb, (s32)g_width - (s32)(150 * scale),
-              (s32)(24 * scale), "CHAT", muted, scale);
+    fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
+    fill_rect(fb, margin, 15 * scale, 5 * scale, 34 * scale, aqua);
+    draw_text(fb, margin + 16 * scale, 17 * scale, "PS3 AI", white, scale);
+    draw_text(fb, margin + 16 * scale, 37 * scale, "ASSISTENTE INTELIGENTE", muted, scale);
 
-    /* Conversation area. The composer stays fixed at the bottom. */
-    fill_rect(fb, margin, header_h + margin / 2,
+    /* Visible mouse target: same position and bounds used by main.c. */
+    fill_rect(fb, plugin_x, 11 * scale, 150 * scale, 42 * scale, purple);
+    fill_rect(fb, plugin_x, 11 * scale, 4 * scale, 42 * scale, aqua);
+    draw_text(fb, plugin_x + 18 * scale, 28 * scale, "PLUGINS", white, scale);
+
+    /* Main conversation surface with a separate fixed composer. */
+    fill_rect(fb, margin, header_h + 12 * scale,
               (s32)g_width - margin * 2,
-              (s32)g_height - header_h - composer_h - margin * 2, panel);
+              (s32)g_height - header_h - composer_h - margin - 12 * scale,
+              panel);
+    fill_rect(fb, margin, header_h + 12 * scale, 3 * scale,
+              (s32)g_height - header_h - composer_h - margin - 12 * scale,
+              purple);
 
     count = chat ? chat_visible_count(chat) : 0;
-    y = (s32)g_height - composer_h - margin;
+    y = (s32)g_height - composer_h - 12 * scale;
     if (!count) {
-        draw_text(fb, margin * 2, header_h + margin + line_h,
-                  "OLA! EU SOU A PS3 AI.", accent, scale);
-        draw_text(fb, margin * 2, header_h + margin + line_h * 2,
-                  "A CONVERSA VAI APARECER AQUI.", muted, scale);
-        draw_text(fb, margin * 2, header_h + margin + line_h * 3,
+        s32 welcome_y = header_h + 58 * scale;
+        fill_rect(fb, margin * 2, welcome_y - 14 * scale,
+                  (s32)g_width - margin * 4, 112 * scale, panel2);
+        fill_rect(fb, margin * 2, welcome_y - 14 * scale,
+                  4 * scale, 112 * scale, aqua);
+        draw_text(fb, margin * 2 + 18 * scale, welcome_y,
+                  "OLA! EU SOU A PS3 AI.", aqua, scale);
+        draw_text(fb, margin * 2 + 18 * scale, welcome_y + 28 * scale,
+                  "SUA CONVERSA APARECERA AQUI.", white, scale);
+        draw_text(fb, margin * 2 + 18 * scale, welcome_y + 52 * scale,
                   "DIGITE UMA MENSAGEM PARA COMECAR.", muted, scale);
     } else {
         u32 row;
-        u32 max_chars = (u32)(((s32)g_width - margin * 4 - 94 * scale) /
+        u32 max_chars = (u32)(((s32)g_width - margin * 4 - 28 * scale) /
                               (6 * scale));
-        s32 top_limit = header_h + margin;
+        s32 top_limit = header_h + 22 * scale;
         for (row = count; row > 0; --row) {
             const ps3ai_chat_message *msg = chat_visible_message(chat, row - 1);
             char lines[16][96];
             u32 line_count, line;
             s32 block_height;
             s32 block_y;
-            u32 color;
+            u32 role_color;
             const char *label;
             if (!msg) continue;
             line_count = wrap_message(msg->text, lines, max_chars);
-            block_height = (s32)line_count * line_h;
+            block_height = (s32)(line_count + 1) * line_h + 10 * scale;
             block_y = y - block_height;
             if (block_y < top_limit) break;
-            color = msg->role == PS3AI_CHAT_USER ? accent : white;
+
+            role_color = msg->role == PS3AI_CHAT_USER ? aqua :
+                         (msg->role == PS3AI_CHAT_SYSTEM ? rgb(235, 178, 95) : purple);
             label = msg->role == PS3AI_CHAT_USER ? "VOCE" :
                     (msg->role == PS3AI_CHAT_SYSTEM ? "SISTEMA" : "PS3 AI");
-            fill_rect(fb, margin * 2, block_y - 3 * scale,
+
+            fill_rect(fb, margin * 2, block_y,
                       (s32)g_width - margin * 4, block_height,
-                      (row & 1) ? panel : panel2);
-            draw_text(fb, margin * 2 + 10 * scale, block_y,
-                      label, color, scale);
+                      (row & 1) ? panel2 : rgb(19, 29, 53));
+            fill_rect(fb, margin * 2, block_y, 4 * scale,
+                      block_height, role_color);
+            draw_text(fb, margin * 2 + 14 * scale, block_y + 5 * scale,
+                      label, role_color, scale);
             for (line = 0; line < line_count; ++line)
-                draw_text(fb, margin * 2 + 94 * scale,
-                          block_y + (s32)line * line_h,
+                draw_text(fb, margin * 2 + 14 * scale,
+                          block_y + (s32)(line + 1) * line_h + 4 * scale,
                           lines[line], white, scale);
-            y = block_y - 4 * scale;
+            y = block_y - 6 * scale;
         }
     }
 
     if (chat && chat->scroll)
-        draw_text(fb, (s32)g_width - margin * 5, (s32)g_height - composer_h - margin,
+        draw_text(fb, (s32)g_width - margin * 5,
+                  (s32)g_height - composer_h - 20 * scale,
                   "ROLAGEM", muted, scale);
 
-    fill_rect(fb, 0, (s32)g_height - composer_h, (s32)g_width, composer_h, panel);
+    fill_rect(fb, 0, (s32)g_height - composer_h,
+              (s32)g_width, composer_h, panel);
+    fill_rect(fb, 0, (s32)g_height - composer_h,
+              (s32)g_width, 2 * scale, aqua);
 
-    /* Separate editor and send target so a USB mouse can submit visibly. */
-    fill_rect(fb, margin, (s32)g_height - composer_h + 10 * scale,
+    /* Input field and send button have separate, obvious hit areas. */
+    fill_rect(fb, margin, (s32)g_height - composer_h + 12 * scale,
               (s32)g_width - margin * 2 - 112 * scale,
-              composer_h - 20 * scale, panel2);
+              48 * scale, panel2);
+    fill_rect(fb, margin, (s32)g_height - composer_h + 12 * scale,
+              3 * scale, 48 * scale, purple);
     if (chat && chat->input[0]) {
         u32 max_input_chars = (u32)(((s32)g_width - margin * 4 -
                                       112 * scale) / (6 * scale));
         const char *visible_input = chat->input;
         if (max_input_chars > 0 && chat->input_length > max_input_chars)
             visible_input += chat->input_length - max_input_chars;
-        draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
+        draw_text(fb, margin * 2, (s32)g_height - composer_h + 32 * scale,
                   visible_input, white, scale);
     } else {
-        draw_text(fb, margin * 2, (s32)g_height - composer_h + 24 * scale,
+        draw_text(fb, margin * 2, (s32)g_height - composer_h + 32 * scale,
                   "ESCREVA SUA MENSAGEM...", muted, scale);
     }
 
     fill_rect(fb, (s32)g_width - margin - 100 * scale,
               (s32)g_height - composer_h + 12 * scale,
-              100 * scale, 52 * scale, accent);
-    draw_text(fb, (s32)g_width - margin - 82 * scale,
-              (s32)g_height - composer_h + 29 * scale,
+              100 * scale, 48 * scale, purple);
+    fill_rect(fb, (s32)g_width - margin - 100 * scale,
+              (s32)g_height - composer_h + 12 * scale,
+              4 * scale, 48 * scale, aqua);
+    draw_text(fb, (s32)g_width - margin - 80 * scale,
+              (s32)g_height - composer_h + 32 * scale,
               "ENVIAR", white, scale);
 
-    draw_text(fb, margin, (s32)g_height - 10 * scale,
+    draw_text(fb, margin, (s32)g_height - 9 * scale,
               status ? status : "X: ENVIAR   O: SAIR   CIMA/BAIXO: HISTORICO",
               muted, scale);
 }
@@ -398,39 +427,44 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
 {
     s32 scale = g_width >= 1200 ? 2 : 1;
     s32 margin = 28 * scale;
-    s32 header_h = 62 * scale;
-    s32 start_y = 76 * scale;
-    s32 card_h = 56 * scale;
-    s32 gap = 5 * scale;
+    s32 header_h = 64 * scale;
+    s32 start_y = 88 * scale;
+    s32 card_h = 76 * scale;
+    s32 gap = 10 * scale;
     s32 i, y;
-    const u32 bg = rgb(8, 13, 29);
-    const u32 panel = rgb(17, 25, 48);
-    const u32 panel2 = rgb(23, 34, 61);
-    const u32 accent = rgb(71, 205, 185);
-    const u32 purple = rgb(126, 91, 210);
-    const u32 white = rgb(232, 240, 250);
-    const u32 muted = rgb(139, 158, 184);
+    const u32 bg = rgb(7, 11, 27);
+    const u32 panel = rgb(16, 24, 47);
+    const u32 panel2 = rgb(23, 34, 62);
+    const u32 aqua = rgb(65, 211, 190);
+    const u32 purple = rgb(116, 82, 202);
+    const u32 white = rgb(235, 243, 252);
+    const u32 muted = rgb(137, 158, 185);
 
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
+    fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
     draw_text(fb, margin + 100 * scale, 22 * scale, "PS3 AI / PLUGINS", white, scale);
-    fill_rect(fb, margin, header_h - 3, (s32)g_width - margin * 2, 3, accent);
-    fill_rect(fb, margin, 12 * scale, 84 * scale, 32 * scale, panel2);
-    draw_text(fb, margin + 18 * scale, 23 * scale, "CHAT", muted, scale);
+
+    fill_rect(fb, margin, 12 * scale, 84 * scale, 38 * scale, purple);
+    draw_text(fb, margin + 18 * scale, 27 * scale, "CHAT", white, scale);
     fill_rect(fb, (s32)g_width - margin - 112 * scale, 12 * scale,
-              112 * scale, 32 * scale, purple);
-    draw_text(fb, (s32)g_width - margin - 94 * scale, 23 * scale,
-              "PLUGINS", white, scale);
+              112 * scale, 38 * scale, panel2);
+    draw_text(fb, (s32)g_width - margin - 94 * scale, 27 * scale,
+              "PLUGINS", aqua, scale);
 
     for (i = 0; i < 4; ++i) {
         const char *name, *desc, *state;
         int active = i < 3 ? enabled[i] : 0;
-        u32 edge = (i == selected) ? accent : panel2;
+        u32 edge = (i == selected) ? aqua : panel2;
         y = start_y + i * (card_h + gap);
+
         fill_rect(fb, margin, y, (s32)g_width - margin * 2, card_h, edge);
         fill_rect(fb, margin + 3 * scale, y + 3 * scale,
                   (s32)g_width - margin * 2 - 6 * scale,
                   card_h - 6 * scale, panel);
+        fill_rect(fb, margin + 3 * scale, y + 3 * scale,
+                  4 * scale, card_h - 6 * scale, i == selected ? aqua : purple);
+
         if (i == 0) {
             name = "PESQUISA NA WEB";
             desc = "DUCKDUCKGO / BING / GOOGLE NEWS";
@@ -448,21 +482,25 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
             desc = "PLUGIN EXTERNO - ANALISE PENDENTE";
             state = "NAO TESTADO";
         }
-        draw_text(fb, margin + 18 * scale, y + 12 * scale, name, white, scale);
-        draw_text(fb, margin + 18 * scale, y + 34 * scale, desc, muted, scale);
+
+        draw_text(fb, margin + 20 * scale, y + 18 * scale, name, white, scale);
+        draw_text(fb, margin + 20 * scale, y + 48 * scale, desc, muted, scale);
+
         if (i < 3) {
             s32 bx = (s32)g_width - margin - 116 * scale;
-            s32 by = y + 13 * scale;
-            fill_rect(fb, bx, by, 96 * scale, 38 * scale,
-                      active ? rgb(28, 126, 112) : purple);
-            draw_text(fb, bx + 10 * scale, by + 14 * scale,
+            s32 by = y + 18 * scale;
+            fill_rect(fb, bx, by, 96 * scale, 42 * scale,
+                      active ? rgb(25, 126, 112) : purple);
+            fill_rect(fb, bx, by, 4 * scale, 42 * scale, aqua);
+            draw_text(fb, bx + 12 * scale, by + 17 * scale,
                       active ? "LIGADO" : "DESLIGADO", white, scale);
         } else {
             draw_text(fb, (s32)g_width - margin - 132 * scale,
-                      y + 25 * scale, state, rgb(235, 178, 95), scale);
+                      y + 32 * scale, state, rgb(235, 178, 95), scale);
         }
     }
-    draw_text(fb, margin, (s32)g_height - 28 * scale,
+
+    draw_text(fb, margin, (s32)g_height - 24 * scale,
               status ? status : "X: ATIVAR / DESATIVAR   O: VOLTAR",
               muted, scale);
 }
@@ -496,8 +534,7 @@ int rsx_renderer_init(void)
 
     if (g_ready) return 0;
 
-    /*
-     * Follow the initialization order already validated by PS3-CHATGPT:
+    /*     * Follow the initialization order already validated by PS3-CHATGPT:
      * create the RSX context first, then query/configure the video output.
      */
     memset(g_buffers, 0, sizeof(g_buffers));
