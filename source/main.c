@@ -3,7 +3,6 @@
 #include <unistd.h>
 #include <sysutil/sysutil.h>
 
-#include "app_state.h"
 #include "bridge_client.h"
 #include "chat.h"
 #include "controller.h"
@@ -170,9 +169,9 @@ int main(void)
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
                 s32 margin = 28 * scale;
                 s32 composer_h = 76 * scale;
-                s32 button_x = (s32)rsx_renderer_width() - margin - 104 * scale;
+                s32 button_x = (s32)rsx_renderer_width() - margin - 100 * scale;
                 s32 button_y = (s32)rsx_renderer_height() - composer_h + 12 * scale;
-                s32 button_w = 96 * scale;
+                s32 button_w = 100 * scale;
                 s32 button_h = 52 * scale;
 
                 if (g_mouse.x >= button_x && g_mouse.x < button_x + button_w &&
