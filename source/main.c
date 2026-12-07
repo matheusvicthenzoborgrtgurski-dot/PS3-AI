@@ -243,7 +243,8 @@ int main(void)
                 s32 margin = 28 * scale;
                 if (g_music_screen) {
                     s32 music_scale = rsx_renderer_width() >= 1600 ? 2 : 1;
-                    s32 back_x = (s32)rsx_renderer_width() - margin - 104 * music_scale;
+                    s32 music_margin = 28 * music_scale;
+                    s32 back_x = (s32)rsx_renderer_width() - music_margin - 104 * music_scale;
                     s32 start_y = 82 * music_scale;
                     s32 row_h = 48 * music_scale;
                     s32 visible = ((s32)rsx_renderer_height() - start_y - 34 * music_scale) / row_h;
