@@ -566,7 +566,7 @@ static void draw_music_frame(frame_buffer *fb, int selected,
                   detail, aqua, scale);
     }
 
-    snprintf(detail, sizeof(detail), "FAIXAS IMPORTADAS: %lu",
+    snprintf(detail, sizeof(detail), "ITENS IMPORTADOS: %lu",
              (unsigned long)track_count);
     draw_text(fb, margin, (s32)g_height - 23 * scale, detail, aqua, scale);
     draw_text(fb, margin + 190 * scale, (s32)g_height - 23 * scale,
