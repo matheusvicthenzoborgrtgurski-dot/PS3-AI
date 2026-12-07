@@ -38,7 +38,12 @@ SEARCH_HINTS = (
     "atualizada", "hoje", "agora", "cotacao", "cotação", "preco atual", "preço atual",
     "quanto custa", "previsao do tempo", "previsão do tempo", "resultado de hoje",
     "lancamento", "lançamento", "versao atual", "versão atual", "quem e o presidente",
-    "quem é o presidente", "placar", "eleicoes", "eleições"
+    "quem é o presidente", "placar", "eleicoes", "eleições",
+    "atualmente", "atual", "recentemente", "ultimos meses", "últimos meses",
+    "final do ano", "fim do ano", "neste ano", "este ano", "neste final",
+    "no momento", "em 2026", "em 2025",
+    "homebrew", "homebrews", "ps3 hen", "ps3 cfw", "webman", "multiman",
+    "irisman", "brewology", "firmware do ps3", "desbloqueio do ps3"
 )
 
 
