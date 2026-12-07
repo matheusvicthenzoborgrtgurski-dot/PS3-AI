@@ -71,9 +71,15 @@ class BrewologyParser(HTMLParser):
                 href = "https://store.brewology.com" + href
             path = urlparse(href).path
             # Ignore navigation links; release detail pages use /ps3/<slug>/.
+            slug = path.strip("/").split("/")[-1].lower()
+            navigation_slugs = {
+                "new", "apps", "games", "dev", "emulators",
+                "multiman-themes", "multiman-plugins", "guides"
+            }
             if (href.startswith("https://store.brewology.com/")
                     and path.startswith("/ps3/")
-                    and len(path.strip("/").split("/")) >= 2):
+                    and len(path.strip("/").split("/")) >= 2
+                    and slug not in navigation_slugs):
                 self.current = {"title": "", "url": href, "snippet": ""}
                 self.items.append(self.current)
 
