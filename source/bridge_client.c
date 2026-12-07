@@ -19,6 +19,7 @@
 #define HISTORY_LIMIT 8
 #define RESPONSE_SIZE 16384
 #define THREAD_STACK (64 * 1024)
+#define MUSIC_CACHE_FILE "/dev_hdd0/data/PS3-AI/library/youtube_music.tsv"
 
 static char g_token[TOKEN_SIZE];
 static char g_message[1024];
@@ -235,8 +236,21 @@ int bridge_client_music_library(ps3ai_music_track *tracks, size_t capacity,
     if (!tracks || capacity == 0 || !track_count) return -1;
     *track_count = 0;
     if (plugin_http_request("GET", "/music/library", NULL,
-                            response, sizeof(response)) != 0)
-        return -2;
+                            response, sizeof(response)) == 0) {
+        FILE *cache = fopen(MUSIC_CACHE_FILE, "w");
+        if (cache) {
+            (void)fwrite(response, 1, strlen(response), cache);
+            fclose(cache);
+        }
+    } else {
+        FILE *cache = fopen(MUSIC_CACHE_FILE, "r");
+        size_t cached;
+        if (!cache) return -2;
+        cached = fread(response, 1, sizeof(response) - 1, cache);
+        fclose(cache);
+        response[cached] = '\0';
+        if (cached == 0) return -2;
+    }
 
     line = response;
     while (*line && count < capacity && count < PS3AI_MUSIC_MAX_TRACKS) {
