@@ -4,65 +4,94 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  # Same pinned PS3DEV/PSL1GHT release used by the known-good
+  # PS3-CHATGPT-HOMEBREW build.
+  PS3DEV_TAG: nightly-2026-11-16
+  PS3DEV_ASSET: ps3dev-linux-X64.tar.gz
+  PS3DEV_SHA256: 1d4a518cd0afc05dd75246d71ca016d8f8aa918ba3ec452ba92b865137afe054
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build PS3-AI with PSL1GHT rules
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout PS3-AI
+      - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Checkout PS3DEV build scripts
-        uses: actions/checkout@v4
-        with:
-          repository: ps3dev/ps3dev
-          path: ps3dev-master
 
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc libelf-dev autoconf automake bison flex make texinfo patch wget zlib1g-dev libtool-bin bzip2 pkg-config libssl-dev
+          sudo apt-get install -y --no-install-recommends \
+            build-essential python3 libgmp10 libssl3 zlib1g
 
-      - name: Download PS3 toolchain
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Cache ps3dev SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ps3dev.tar.gz
+          key: ps3dev-${{ env.PS3DEV_TAG }}
+
+      - name: Fetch and verify toolchain
         run: |
-          TOOLCHAIN_URL="$(gh api repos/ps3dev/ps3toolchain/releases --jq '
-            map(select(.prerelease and (.draft | not)))
-            | sort_by(.published_at)
-            | reverse
-            | .[0].assets[]
-            | select(.name == "ps3dev-linux-X64.tar.gz")
-            | .browser_download_url
-          ')"
-          test -n "$TOOLCHAIN_URL"
-          curl -fsSL "$TOOLCHAIN_URL" | tar xz -C "$GITHUB_WORKSPACE"
-          echo "PS3DEV=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
-          echo "PSL1GHT=$GITHUB_WORKSPACE/ps3dev" >> "$GITHUB_ENV"
-          echo "PATH=$PATH:$GITHUB_WORKSPACE/ps3dev/bin:$GITHUB_WORKSPACE/ps3dev/ppu/bin:$GITHUB_WORKSPACE/ps3dev/spu/bin" >> "$GITHUB_ENV"
+          set -euo pipefail
+          ARCHIVE="$RUNNER_TEMP/ps3dev.tar.gz"
+          if [ ! -f "$ARCHIVE" ]; then
+            curl -fL --retry 3 --retry-delay 5 -o "$ARCHIVE" \
+              "https://github.com/ps3dev/ps3dev/releases/download/${PS3DEV_TAG}/${PS3DEV_ASSET}"
+          fi
+          echo "${PS3DEV_SHA256}  ${ARCHIVE}" | sha256sum -c -
+          rm -rf "$RUNNER_TEMP/ps3sdk"
+          mkdir -p "$RUNNER_TEMP/ps3sdk"
+          tar xzf "$ARCHIVE" -C "$RUNNER_TEMP/ps3sdk"
+          echo "PS3DEV=$RUNNER_TEMP/ps3sdk/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$RUNNER_TEMP/ps3sdk/ps3dev" >> "$GITHUB_ENV"
 
-      - name: Install PSL1GHT
-        run: ./ps3dev-master/build-all.sh 2
-
-      - name: Compile PS3-AI
-        run: make
-
-      - name: Package installable PS3 PKG
+      - name: Show toolchain version
         run: |
-          chmod +x scripts/package.sh
-          ./scripts/package.sh
+          "$PS3DEV/ppu/bin/ppu-gcc" --version | head -n 1
+          cat "$PS3DEV/build.txt"
 
-      - name: Upload build outputs
+      - name: Build application and package
+        run: make -j"$(nproc)" dist
+
+      - name: Inspect package contents
+        run: |
+          set -euo pipefail
+          ls -l dist
+          "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg
+          "$PS3DEV/bin/pkg" -l dist/PS3-AI.pkg | head -n 12
+          cat dist/SHA256SUMS.txt
+
+      - name: Assert package headers
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import struct
+
+          def header(path):
+              magic, revision, pkg_type = struct.unpack(">IHH", open(path, "rb").read(8))
+              assert magic == 0x7F504B47, "%s: bad PKG magic 0x%08x" % (path, magic)
+              return revision, pkg_type
+
+          revision, pkg_type = header("dist/PS3-AI.pkg")
+          assert revision == 0x8000, "final package not finalized (revision 0x%04x)" % revision
+          assert pkg_type == 0x0001, "final package is not a PS3 package (type 0x%04x)" % pkg_type
+
+          revision, pkg_type = header("dist/PS3-AI-debug.pkg")
+          assert revision == 0x0000, "debug package unexpectedly finalized (revision 0x%04x)" % revision
+          assert pkg_type == 0x0001, "debug package is not a PS3 package (type 0x%04x)" % pkg_type
+
+          print("PKG headers OK: final=0x8000/0x0001, debug=0x0000/0x0001")
+          PY
+
+      - name: Upload PKG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: PS3-AI-alpha-0.1-build
-          path: |
-            PS3-AI.elf
-            PS3-AI.self
-            build/PS3-AI.pkg
+          name: PS3-AI
+          path: dist/
           if-no-files-found: error
