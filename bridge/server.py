@@ -47,6 +47,7 @@ SEARCH_HINTS = (
     "final do ano", "fim do ano", "neste ano", "este ano", "neste final",
     "no momento", "em 2026", "em 2025",
     "homebrew", "homebrews", "ps3 hen", "ps3 cfw", "webman", "multiman",
+    "github", "gemini", "repositorio", "repositório", "codigo fonte", "código fonte",
     "irisman", "brewology", "firmware do ps3", "desbloqueio do ps3"
 )
 
@@ -232,6 +233,95 @@ def search_web(question):
         raise URLError("; ".join(errors))
     return []
 
+
+def search_github(question):
+    """Search public GitHub repositories without requiring a token."""
+    q = question.strip()[:160]
+    lower = q.lower()
+    ps3_topic = any(term in lower for term in (
+        "ps3", "playstation", "homebrew", "hen", "cfw", "webman", "multiman"
+    ))
+    if ps3_topic:
+        q = "PS3 homebrew"
+    params = urlencode({"q": q, "sort": "updated", "order": "desc", "per_page": 5})
+    request = Request(
+        "https://api.github.com/search/repositories?" + params,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "PS3AI-Bridge/1.0",
+            "X-GitHub-Api-Version": "2022-11-28"
+        }
+    )
+    with urlopen(request, timeout=12) as response:
+        data = json.loads(response.read().decode("utf-8"))
+    results = []
+    for repo in data.get("items", []):
+        name = repo.get("full_name", "")
+        description = repo.get("description") or ""
+        text = (name + " " + description).lower()
+        if ps3_topic and not any(term in text for term in (
+            "ps3", "playstation 3", "homebrew", "hen", "cfw"
+        )):
+            continue
+        url = repo.get("html_url", "")
+        if not url.startswith("https://github.com/"):
+            continue
+        results.append({
+            "title": name[:180],
+            "url": url[:700],
+            "snippet": (description or "Repositorio publico no GitHub.")[:500]
+                       + " | Atualizado: " + str(repo.get("updated_at", "data indisponivel"))
+                       + " | Stars: " + str(repo.get("stargazers_count", 0)),
+            "engine": "GitHub"
+        })
+        if len(results) >= 5:
+            break
+    return results
+
+
+def consult_gemini(question, research_context):
+    """Ask Gemini for an independent analysis; the key stays on the bridge device."""
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+    prompt = (
+        "Voce e uma segunda IA consultada pelo PS3-AI. Responda em portugues. "
+        "Analise a pergunta e, se houver, os resultados de pesquisa fornecidos. "
+        "Separe fatos confirmados de suposicoes, nao invente fontes nem datas e "
+        "avise se os resultados nao forem suficientes. Seja conciso.\n\n"
+        "PERGUNTA DO USUARIO:\n" + question[:3000] +
+        "\n\nCONTEXTO E RESULTADOS DISPONIVEIS:\n" + research_context[-9000:]
+    )
+    payload = json.dumps({
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 500}
+    }).encode("utf-8")
+    request = Request(
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        + model + ":generateContent",
+        data=payload,
+        headers={
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json"
+        },
+        method="POST"
+    )
+    try:
+        with urlopen(request, timeout=45) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        candidates = data.get("candidates") or []
+        if not candidates:
+            return None
+        parts = ((candidates[0].get("content") or {}).get("parts") or [])
+        answer = "".join(
+            part.get("text", "") for part in parts if isinstance(part, dict)
+        ).strip()
+        return answer[:5000] or None
+    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
+        return None
+
+
 def send_json(handler, status, payload):
     raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     handler.send_response(status)
@@ -362,6 +452,35 @@ class BridgeHandler(BaseHTTPRequestHandler):
             else:
                 context += "\nA pesquisa nao encontrou resultados utilizaveis. Nao invente fontes."
 
+        github_results = []
+        if wants_web_search(question):
+            try:
+                github_results = search_github(question)
+            except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
+                github_results = []
+            if github_results:
+                search_results.extend(github_results)
+                context += "\\n\\n[RESULTADOS DO GITHUB - repositorios publicos]\\n"
+                for index, item in enumerate(github_results, 1):
+                    context += (
+                        str(index) + ". " + item["title"] + "\\n"
+                        + item["url"] + "\\n" + item["snippet"] + "\\n"
+                    )
+                context += (
+                    "Os resultados do GitHub mostram repositorios, nao comprovam por si "
+                    "so que um projeto esteja atualizado, seguro ou funcional."
+                )
+
+        gemini_reply = consult_gemini(question, context)
+        if gemini_reply:
+            context += (
+                "\\n\\n[SEGUNDA ANALISE DO GEMINI - modelo "
+                + os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+                + "]\\n" + gemini_reply
+                + "\\nConsidere esta analise como uma segunda opiniao, "
+                "compare-a com as fontes e corrija divergencias antes de responder."
+            )
+
         safe_messages[0]["content"] = SYSTEM_PROMPT + context
 
         payload = json.dumps({
@@ -402,7 +521,10 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "ok": True,
                 "reply": reply.strip(),
                 "model": result.get("model", MODEL),
-                "web_search_used": bool(search_results),
+                "web_search_used": any(item.get("engine") != "GitHub" for item in search_results),
+                "github_search_used": bool(github_results),
+                "gemini_used": bool(gemini_reply),
+                "gemini_model": os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite") if gemini_reply else None,
                 "sources": [{"title": item["title"], "url": item["url"],
                              "engine": item.get("engine", "Web")}
                             for item in search_results]
@@ -423,6 +545,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     print("PS3-AI bridge listening on %s:%d (model: %s)" % (HOST, PORT, MODEL))
     print("Web search: %s" % ("enabled" if WEB_SEARCH_ENABLED else "disabled"))
+    print("GitHub search: enabled (public repositories, rate-limited)")
+    print("Gemini: %s" % ("enabled" if os.environ.get("GEMINI_API_KEY") else "not configured"))
     print("Set OPENROUTER_API_KEY in the environment; never put it in the PS3 PKG.")
     if not os.environ.get("PS3AI_BRIDGE_TOKEN"):
         print("WARNING: PS3AI_BRIDGE_TOKEN is empty; set one to restrict LAN access.")
