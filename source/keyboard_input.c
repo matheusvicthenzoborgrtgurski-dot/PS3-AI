@@ -30,6 +30,21 @@ int keyboard_input_init(void)
     return 0;
 }
 
+static int keyboard_append_codepoint(ps3ai_chat *chat, u32 cp)
+{
+    char encoded[3];
+    if (!chat || cp < 0x20 || cp > 0xFF || cp == 0x7F) return 0;
+    if (cp < 0x80) {
+        encoded[0] = (char)cp;
+        encoded[1] = '\0';
+    } else {
+        encoded[0] = (char)(0xC0 | (cp >> 6));
+        encoded[1] = (char)(0x80 | (cp & 0x3F));
+        encoded[2] = '\0';
+    }
+    return chat_input_append(chat, encoded);
+}
+
 static void keyboard_raw_key(u16 raw, ps3ai_chat *chat,
                              int *send_requested, int *back_requested)
 {
@@ -40,6 +55,9 @@ static void keyboard_raw_key(u16 raw, ps3ai_chat *chat,
             break;
         case KB_RAWKEY_ESC:
             if (back_requested) *back_requested = 1;
+            break;
+        case KB_RAWKEY_SPACE:
+            if (chat) (void)chat_input_append(chat, " ");
             break;
         case KB_RAWKEY_BS:
         case KB_RAWKEY_DELETE:
@@ -86,27 +104,29 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
 
         for (k = 0; k < (u32)data.nb_keycode && k < MAX_KEYCODES; ++k) {
             u16 key = data.keycode[k];
+            u16 value;
 
             if (key == 0)
                 continue;
 
             if (key & KB_RAWDAT) {
-                keyboard_raw_key((u16)(key & ~KB_RAWDAT), chat,
-                                 send_requested, back_requested);
-            } else if (key == '\r' || key == '\n') {
-                if (send_requested) *send_requested = 1;
-            } else if (key == '\b' || key == 0x7f) {
-                if (chat->input_length) {
-                    chat_input_backspace(chat);
-                    changed = 1;
+                u16 raw = (u16)(key & ~KB_RAWDAT);
+                keyboard_raw_key(raw, chat, send_requested, back_requested);
+                if (raw == KB_RAWKEY_SPACE) changed = 1;
+            } else {
+                value = (u16)(key & ~KB_KEYPAD);
+                if (value == '\r' || value == '\n') {
+                    if (send_requested) *send_requested = 1;
+                } else if (value == '\b' || value == 0x7f) {
+                    if (chat->input_length) {
+                        chat_input_backspace(chat);
+                        changed = 1;
+                    }
+                } else if (value == 0x1b) {
+                    if (back_requested) *back_requested = 1;
+                } else if (value >= 0x20 && value != 0x7f) {
+                    if (keyboard_append_codepoint(chat, value)) changed = 1;
                 }
-            } else if (key == 0x1b) {
-                if (back_requested) *back_requested = 1;
-            } else if (key >= 32 && key <= 126) {
-                char character[2];
-                character[0] = (char)key;
-                character[1] = '\0';
-                if (chat_input_append(chat, character)) changed = 1;
             }
         }
     }
