@@ -9,6 +9,7 @@ typedef struct {
     char video_id[16];
     char title[96];
     char artist[96];
+    char kind[2]; /* M = music track, P = playlist */
     int duration_seconds;
 } ps3ai_music_track;
 
