@@ -251,7 +251,7 @@ int main(void)
                     if (visible < 1) visible = 1;
                     first = g_selected_music - visible + 1;
                     if (first < 0) first = 0;
-                    if (g_mouse.x >= back_x && g_mouse.y < 62 * scale) {
+                    if (g_mouse.x >= back_x && g_mouse.y < 62 * music_scale) {
                         g_music_screen = 0;
                     } else {
                         row = (g_mouse.y - start_y) / row_h;
