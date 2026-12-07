@@ -12,7 +12,8 @@
 
 #define BRIDGE_HOST "192.168.1.102"
 #define BRIDGE_PORT 8765
-#define TOKEN_FILE "/dev_hdd0/game/PS3AI0001/USRDIR/ps3ai.cfg"
+#define TOKEN_FILE "/dev_hdd0/game/PS3AI0001/USRDIR/PS3-AI.CFG"
+#define TOKEN_FILE_LEGACY "/dev_hdd0/game/PS3AI0001/USRDIR/ps3ai.cfg"
 #define TOKEN_SIZE 256
 #define REQUEST_SIZE 8192
 #define HISTORY_LIMIT 8
@@ -238,13 +239,24 @@ int bridge_client_init(void)
      * line of USRDIR/ps3ai.cfg. Without a token, the local bridge may allow
      * requests on a trusted home network. */
     g_token[0] = '\0';
+    /* Accept the documented uppercase filename and the earlier lowercase
+     * filename so existing installations remain compatible. */
     file = fopen(TOKEN_FILE, "r");
+    if (!file) file = fopen(TOKEN_FILE_LEGACY, "r");
     if (file) {
         if (fgets(g_token, sizeof(g_token), file)) {
+            char *start = g_token;
             n = strlen(g_token);
             while (n && (g_token[n - 1] == '\n' || g_token[n - 1] == '\r' ||
                          g_token[n - 1] == ' ' || g_token[n - 1] == '\t'))
                 g_token[--n] = '\0';
+            while (*start == ' ' || *start == '\t') ++start;
+            if (start != g_token) memmove(g_token, start, strlen(start) + 1);
+            /* Ignore a UTF-8 BOM sometimes added by mobile text editors. */
+            if ((unsigned char)g_token[0] == 0xEF &&
+                (unsigned char)g_token[1] == 0xBB &&
+                (unsigned char)g_token[2] == 0xBF)
+                memmove(g_token, g_token + 3, strlen(g_token + 3) + 1);
         }
         fclose(file);
     }
