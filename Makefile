@@ -1,4 +1,5 @@
 # PS3-AI - native PSL1GHT build, following the known-good PS3-CHATGPT-HOMEBREW build rules.
+# YouTube Music library browsing is compiled into the existing bridge and RSX sources.
 ifneq ($(strip $(PSL1GHT)),)
 else ifneq ($(strip $(PS3DEV)),)
 export PSL1GHT := $(PS3DEV)
