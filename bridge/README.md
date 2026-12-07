@@ -83,24 +83,24 @@ private on the phone, and the PS3 PKG does not need to be rebuilt for bridge-onl
 updates.
 
 
-## GitHub repository search and Gemini second opinion
+## GitHub, Brewology and local knowledge base
 
 When a request triggers live research, the bridge also searches public GitHub
-repositories through the GitHub REST API. It does not require a GitHub token.
-Unauthenticated GitHub search has a low request limit, so the bridge keeps each
-search small. Repository results are references only; the AI must not assume
-that a repository is safe, maintained, or working without checking it.
+repositories through the GitHub REST API. No GitHub token is required. The
+unauthenticated API has rate limits, so each search is intentionally small.
 
-Gemini is an optional second AI opinion. To enable it, create a Gemini API key
-in Google AI Studio and set these environment variables on the phone:
+For PS3 homebrew topics, the bridge first checks Brewology's public
+[PS3 new releases list](https://store.brewology.com/ps3/new/), then falls back
+to DuckDuckGo, Bing RSS and Google News RSS. Search engines and websites may
+change or temporarily block automated requests, so the bridge reports when
+usable results are unavailable.
 
-- `GEMINI_API_KEY`: private Gemini API key (never commit or share it).
-- `GEMINI_MODEL`: optional; defaults to `gemini-3.5-flash-lite`.
+Useful source metadata (title, URL, short snippet, source and date first seen)
+is stored locally in `bridge/knowledge.json`. On later questions, the bridge
+can retrieve matching previously seen sources and provide them to the AI as
+background context. This is a small searchable reference library, not model
+retraining. It stores source metadata only: it does not download, install or
+execute programs. The file is created automatically after the first successful
+search and is capped at 300 entries.
 
-The bridge sends the user's latest question and the available research snippets
-to Gemini, then gives its response to the main model as a second opinion.
-Gemini is not automatically doing a Google Search in this configuration.
-Google's free tier has model and usage limits that can change. If no Gemini key
-is configured or Gemini is temporarily unavailable, the main AI continues
-without the second opinion. No PS3 PKG rebuild is needed for these bridge changes.
-
+These features run on the phone/bridge. No PS3 PKG rebuild is required.
