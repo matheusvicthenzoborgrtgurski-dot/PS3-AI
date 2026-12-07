@@ -392,6 +392,100 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
               muted, scale);
 }
 
+
+static void draw_plugins_frame(frame_buffer *fb, int selected,
+                               const int enabled[3], const char *status)
+{
+    s32 scale = g_width >= 1200 ? 2 : 1;
+    s32 margin = 28 * scale;
+    s32 header_h = 62 * scale;
+    s32 start_y = 76 * scale;
+    s32 card_h = 64 * scale;
+    s32 gap = 6 * scale;
+    s32 i, y;
+    const u32 bg = rgb(8, 13, 29);
+    const u32 panel = rgb(17, 25, 48);
+    const u32 panel2 = rgb(23, 34, 61);
+    const u32 accent = rgb(71, 205, 185);
+    const u32 purple = rgb(126, 91, 210);
+    const u32 white = rgb(232, 240, 250);
+    const u32 muted = rgb(139, 158, 184);
+
+    fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
+    fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
+    draw_text(fb, margin, 22 * scale, "PS3 AI  /  PLUGINS", white, scale);
+    fill_rect(fb, margin, header_h - 3, (s32)g_width - margin * 2, 3, accent);
+    fill_rect(fb, margin, 12 * scale, 84 * scale, 32 * scale, panel2);
+    draw_text(fb, margin + 18 * scale, 23 * scale, "CHAT", muted, scale);
+    fill_rect(fb, (s32)g_width - margin - 112 * scale, 12 * scale,
+              112 * scale, 32 * scale, purple);
+    draw_text(fb, (s32)g_width - margin - 94 * scale, 23 * scale,
+              "PLUGINS", white, scale);
+
+    for (i = 0; i < 4; ++i) {
+        const char *name, *desc, *state;
+        int active = i < 3 ? enabled[i] : 0;
+        u32 edge = (i == selected) ? accent : panel2;
+        y = start_y + i * (card_h + gap);
+        fill_rect(fb, margin, y, (s32)g_width - margin * 2, card_h, edge);
+        fill_rect(fb, margin + 3 * scale, y + 3 * scale,
+                  (s32)g_width - margin * 2 - 6 * scale,
+                  card_h - 6 * scale, panel);
+        if (i == 0) {
+            name = "PESQUISA NA WEB";
+            desc = "DUCKDUCKGO / BING / GOOGLE NEWS";
+            state = active ? "ATIVADO" : "DESATIVADO";
+        } else if (i == 1) {
+            name = "PESQUISA GITHUB";
+            desc = "REPOSITORIOS PUBLICOS";
+            state = active ? "ATIVADO" : "DESATIVADO";
+        } else if (i == 2) {
+            name = "BREWOLOGY";
+            desc = "CATALOGO DE HOMEBREWS PS3";
+            state = active ? "ATIVADO" : "DESATIVADO";
+        } else {
+            name = "YOUTUBE MUSIC";
+            desc = "PLUGIN EXTERNO - DEEPWATER 00.61+";
+            state = "INCOMPATIVEL";
+        }
+        draw_text(fb, margin + 18 * scale, y + 12 * scale, name, white, scale);
+        draw_text(fb, margin + 18 * scale, y + 34 * scale, desc, muted, scale);
+        if (i < 3) {
+            s32 bx = (s32)g_width - margin - 116 * scale;
+            s32 by = y + 13 * scale;
+            fill_rect(fb, bx, by, 96 * scale, 38 * scale,
+                      active ? rgb(28, 126, 112) : purple);
+            draw_text(fb, bx + 10 * scale, by + 14 * scale,
+                      active ? "LIGADO" : "DESLIGADO", white, scale);
+        } else {
+            draw_text(fb, (s32)g_width - margin - 132 * scale,
+                      y + 25 * scale, state, rgb(235, 178, 95), scale);
+        }
+    }
+    draw_text(fb, margin, (s32)g_height - 28 * scale,
+              status ? status : "X: ATIVAR / DESATIVAR   O: VOLTAR",
+              muted, scale);
+}
+
+void rsx_renderer_draw_plugins(int selected, const int enabled[3],
+                               const char *status)
+{
+    frame_buffer *fb;
+    u32 id;
+    static const int defaults[3] = {1, 1, 1};
+    if (!g_ready) return;
+    id = g_next_buffer;
+    fb = &g_buffers[id];
+    draw_plugins_frame(fb, selected, enabled ? enabled : defaults, status);
+    g_cursor_saved_valid[id] = 0;
+    draw_cursor_on(fb, id);
+    if (gcmSetFlip(g_context, (s32)id) == 0) {
+        rsxFlushBuffer(g_context);
+        gcmSetWaitFlip(g_context);
+        g_next_buffer = (id + 1) % RSX_BUFFER_COUNT;
+    }
+}
+
 int rsx_renderer_init(void)
 {
     videoState state;
