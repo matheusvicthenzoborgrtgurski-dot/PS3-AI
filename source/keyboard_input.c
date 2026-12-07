@@ -71,7 +71,6 @@ static void keyboard_raw_key(u16 raw, ps3ai_chat *chat,
 int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_requested)
 {
     KbInfo info;
-    KbData data;
     u32 i;
     int changed = 0;
 
@@ -83,8 +82,7 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
     if (g_keyboard_port < 0 ||
         (u32)g_keyboard_port >= MAX_KEYBOARDS ||
         !info.status[g_keyboard_port]) {
-        g_keyboard_port = -1;
-        for (i = 0; i < MAX_KEYBOARDS; ++i) {
+            for (i = 0; i < MAX_KEYBOARDS; ++i) {
             if (info.status[i]) {
                 g_keyboard_port = (int)i;
                 ioKbSetReadMode(i, KB_RMODE_INPUTCHAR);
