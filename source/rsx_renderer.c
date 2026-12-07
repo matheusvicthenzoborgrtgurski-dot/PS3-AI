@@ -445,8 +445,8 @@ static void draw_plugins_frame(frame_buffer *fb, int selected,
             state = active ? "ATIVADO" : "DESATIVADO";
         } else {
             name = "YOUTUBE MUSIC";
-            desc = "PLUGIN EXTERNO - DEEPWATER 00.61+";
-            state = "INCOMPATIVEL";
+            desc = "PLUGIN EXTERNO - ANALISE PENDENTE";
+            state = "NAO TESTADO";
         }
         draw_text(fb, margin + 18 * scale, y + 12 * scale, name, white, scale);
         draw_text(fb, margin + 18 * scale, y + 34 * scale, desc, muted, scale);
