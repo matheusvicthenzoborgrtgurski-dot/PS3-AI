@@ -81,3 +81,26 @@ and snippets are not a substitute for opening and checking the original source.
 No new API key is required for this search feature. The OpenRouter key remains
 private on the phone, and the PS3 PKG does not need to be rebuilt for bridge-only
 updates.
+
+
+## GitHub repository search and Gemini second opinion
+
+When a request triggers live research, the bridge also searches public GitHub
+repositories through the GitHub REST API. It does not require a GitHub token.
+Unauthenticated GitHub search has a low request limit, so the bridge keeps each
+search small. Repository results are references only; the AI must not assume
+that a repository is safe, maintained, or working without checking it.
+
+Gemini is an optional second AI opinion. To enable it, create a Gemini API key
+in Google AI Studio and set these environment variables on the phone:
+
+- `GEMINI_API_KEY`: private Gemini API key (never commit or share it).
+- `GEMINI_MODEL`: optional; defaults to `gemini-3.5-flash-lite`.
+
+The bridge sends the user's latest question and the available research snippets
+to Gemini, then gives its response to the main model as a second opinion.
+Gemini is not automatically doing a Google Search in this configuration.
+Google's free tier has model and usage limits that can change. If no Gemini key
+is configured or Gemini is temporarily unavailable, the main AI continues
+without the second opinion. No PS3 PKG rebuild is needed for these bridge changes.
+
