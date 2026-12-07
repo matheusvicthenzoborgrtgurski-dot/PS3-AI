@@ -242,10 +242,11 @@ int main(void)
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
                 s32 margin = 28 * scale;
                 if (g_music_screen) {
-                    s32 back_x = (s32)rsx_renderer_width() - margin - 104 * scale;
-                    s32 start_y = 82 * scale;
-                    s32 row_h = 48 * scale;
-                    s32 visible = ((s32)rsx_renderer_height() - start_y - 34 * scale) / row_h;
+                    s32 music_scale = rsx_renderer_width() >= 1600 ? 2 : 1;
+                    s32 back_x = (s32)rsx_renderer_width() - margin - 104 * music_scale;
+                    s32 start_y = 82 * music_scale;
+                    s32 row_h = 48 * music_scale;
+                    s32 visible = ((s32)rsx_renderer_height() - start_y - 34 * music_scale) / row_h;
                     s32 first, row;
                     if (visible < 1) visible = 1;
                     first = g_selected_music - visible + 1;
@@ -275,13 +276,28 @@ int main(void)
                             s32 bx = (s32)rsx_renderer_width() - margin - 116 * scale;
                             if (g_mouse.y >= y && g_mouse.y < y + card_h) {
                                 g_selected_plugin = i;
-                                if (i < 3 && g_mouse.x >= bx) {
+                                    if (i < 3 && g_mouse.x >= bx) {
                                     int next_state = !g_plugin_states[i];
                                     if (bridge_client_plugin_toggle(i, next_state,
                                                                     g_plugin_states) == 0)
                                         strncpy(status, "PLUGIN ATUALIZADO", sizeof(status) - 1);
                                     else
                                         strncpy(status, "ERRO AO ATUALIZAR PLUGIN", sizeof(status) - 1);
+                                } else if (i == 3) {
+                                    size_t loaded = 0;
+                                    if (bridge_ready &&
+                                        bridge_client_music_library(g_music_tracks,
+                                            PS3AI_MUSIC_MAX_TRACKS, &loaded) == 0) {
+                                        g_music_count = loaded;
+                                        g_selected_music = 0;
+                                        g_music_screen = 1;
+                                        g_plugins_screen = 0;
+                                        strncpy(status, "BIBLIOTECA YOUTUBE MUSIC CARREGADA",
+                                                sizeof(status) - 1);
+                                    } else {
+                                        strncpy(status, "ERRO AO CARREGAR BIBLIOTECA",
+                                                sizeof(status) - 1);
+                                    }
                                 }
                                 break;
                             }
