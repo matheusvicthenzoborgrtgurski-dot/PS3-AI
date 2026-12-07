@@ -59,6 +59,10 @@ def list_plugins():
         return result
 
 
+def plugin_enabled(plugin_id):
+    return any(p["id"] == plugin_id and p["enabled"] for p in list_plugins())
+
+
 def set_plugin_enabled(plugin_id, enabled):
     if not isinstance(plugin_id, str) or not isinstance(enabled, bool):
         return False, "invalid_arguments"
