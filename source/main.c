@@ -171,8 +171,13 @@ int main(void)
             if (g_music_count > 0 && (pressed & PS3AI_BTN_DOWN))
                 g_selected_music = (g_selected_music + 1) % (int)g_music_count;
             if ((pressed & PS3AI_BTN_CONFIRM) && g_music_count > 0) {
-                snprintf(status, sizeof(status), "SELECIONADA: %s - AUDIO AINDA NAO INTEGRADO",
-                         g_music_tracks[g_selected_music].title);
+                if (g_music_tracks[g_selected_music].kind[0] == 'P')
+                    snprintf(status, sizeof(status),
+                             "PLAYLIST SELECIONADA - ABERTURA AINDA NAO INTEGRADA");
+                else
+                    snprintf(status, sizeof(status),
+                             "SELECIONADA: %s - AUDIO AINDA NAO INTEGRADO",
+                             g_music_tracks[g_selected_music].title);
             }
         } else if (g_plugins_screen) {
             if (pressed & PS3AI_BTN_BACK) {
