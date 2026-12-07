@@ -6,7 +6,7 @@ static void boot_log(const char *stage, int code)
 {
     FILE *log = fopen("/dev_hdd0/tmp/PS3AI_BOOT.log", "a");
     if (log) {
-        fprintf(log, "%s: %d\\n", stage, code);
+        fprintf(log, "%s: %d\n", stage, code);
         fclose(log);
     }
 }
@@ -97,7 +97,7 @@ int main(int argc, const char *argv[])
     renderer_result = rsx_renderer_init();
     boot_log("RSX_INIT", renderer_result);
     if (renderer_result != 0) {
-        boot_log("EXIT_RS X", renderer_result);
+        boot_log("EXIT_RSX", renderer_result);
         if (controller_ready) controller_shutdown();
         sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
         bridge_client_shutdown();
