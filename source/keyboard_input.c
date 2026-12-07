@@ -4,7 +4,6 @@
 #include <string.h>
 
 static int g_keyboard_ready;
-static int g_keyboard_port = -1;
 
 int keyboard_input_init(void)
 {
@@ -12,24 +11,19 @@ int keyboard_input_init(void)
     u32 i;
 
     if (g_keyboard_ready) return 0;
-    if (ioKbInit(1) != 0) return -1;
+    if (ioKbInit(MAX_KB_PORT_NUM) != 0) return -1;
+
     memset(&info, 0, sizeof(info));
     if (ioKbGetInfo(&info) != 0) {
         ioKbEnd();
         return -2;
     }
 
-    for (i = 0; i < MAX_KEYBOARDS; ++i) {
-        if (info.status[i]) {
-            g_keyboard_port = (int)i;
-            break;
-        }
-    }
-
-    if (g_keyboard_port >= 0) {
-        ioKbSetReadMode((u32)g_keyboard_port, KB_RMODE_INPUTCHAR);
-        ioKbSetCodeType((u32)g_keyboard_port, KB_CODETYPE_ASCII);
-        ioKbClearBuf((u32)g_keyboard_port);
+    /* Configure every USB keyboard port, as in the known-working reference app. */
+    for (i = 0; i < MAX_KB_PORT_NUM; ++i) {
+        (void)ioKbSetReadMode(i, KB_RMODE_INPUTCHAR);
+        (void)ioKbSetCodeType(i, KB_CODETYPE_ASCII);
+        (void)ioKbClearBuf(i);
     }
 
     g_keyboard_ready = 1;
@@ -71,7 +65,7 @@ static void keyboard_raw_key(u16 raw, ps3ai_chat *chat,
 int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_requested)
 {
     KbInfo info;
-    u32 i;
+    u32 port;
     int changed = 0;
 
     if (!chat || !g_keyboard_ready) return 0;
@@ -79,50 +73,44 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
     memset(&info, 0, sizeof(info));
     if (ioKbGetInfo(&info) != 0) return 0;
 
-    if (g_keyboard_port < 0 ||
-        (u32)g_keyboard_port >= MAX_KEYBOARDS ||
-        !info.status[g_keyboard_port]) {
-            for (i = 0; i < MAX_KEYBOARDS; ++i) {
-            if (info.status[i]) {
-                g_keyboard_port = (int)i;
-                ioKbSetReadMode(i, KB_RMODE_INPUTCHAR);
-                ioKbSetCodeType(i, KB_CODETYPE_ASCII);
-                ioKbClearBuf(i);
-                break;
-            }
-        }
-        return 0;
-    }
+    for (port = 0; port < MAX_KB_PORT_NUM; ++port) {
+        KbData data;
+        u32 k;
 
-    memset(&data, 0, sizeof(data));
-    if (ioKbRead((u32)g_keyboard_port, &data) != 0 || data.nb_keycode <= 0)
-        return 0;
-
-    for (i = 0; i < (u32)data.nb_keycode && i < MAX_KEYCODES; ++i) {
-        u16 key = data.keycode[i];
-
-        if (key == 0)
+        if (!info.status[port])
             continue;
 
-        if (key & KB_RAWDAT) {
-            keyboard_raw_key((u16)(key & ~KB_RAWDAT), chat,
-                             send_requested, back_requested);
-        } else if (key == '\r' || key == '\n') {
-            if (send_requested) *send_requested = 1;
-        } else if (key == '\b' || key == 0x7f) {
-            if (chat->input_length) {
-                chat_input_backspace(chat);
-                changed = 1;
+        memset(&data, 0, sizeof(data));
+        if (ioKbRead(port, &data) != 0 || data.nb_keycode <= 0)
+            continue;
+
+        for (k = 0; k < (u32)data.nb_keycode && k < MAX_KEYCODES; ++k) {
+            u16 key = data.keycode[k];
+
+            if (key == 0)
+                continue;
+
+            if (key & KB_RAWDAT) {
+                keyboard_raw_key((u16)(key & ~KB_RAWDAT), chat,
+                                 send_requested, back_requested);
+            } else if (key == '\r' || key == '\n') {
+                if (send_requested) *send_requested = 1;
+            } else if (key == '\b' || key == 0x7f) {
+                if (chat->input_length) {
+                    chat_input_backspace(chat);
+                    changed = 1;
+                }
+            } else if (key == 0x1b) {
+                if (back_requested) *back_requested = 1;
+            } else if (key >= 32 && key <= 126) {
+                char character[2];
+                character[0] = (char)key;
+                character[1] = '\0';
+                if (chat_input_append(chat, character)) changed = 1;
             }
-        } else if (key == 0x1b) {
-            if (back_requested) *back_requested = 1;
-        } else if (key >= 32 && key <= 126) {
-            char character[2];
-            character[0] = (char)key;
-            character[1] = '\0';
-            if (chat_input_append(chat, character)) changed = 1;
         }
     }
+
     return changed;
 }
 
@@ -131,5 +119,4 @@ void keyboard_input_shutdown(void)
     if (!g_keyboard_ready) return;
     ioKbEnd();
     g_keyboard_ready = 0;
-    g_keyboard_port = -1;
 }
