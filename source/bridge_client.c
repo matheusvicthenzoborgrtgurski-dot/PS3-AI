@@ -216,6 +216,68 @@ int bridge_client_plugin_toggle(int index, int enabled, int states[3])
     return 0;
 }
 
+static void music_copy_field(char *dst, size_t capacity,
+                             const char *src, size_t length)
+{
+    size_t n;
+    if (!dst || capacity == 0) return;
+    n = length < capacity - 1 ? length : capacity - 1;
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+int bridge_client_music_library(ps3ai_music_track *tracks, size_t capacity,
+                                size_t *track_count)
+{
+    char response[8192];
+    char *line, *next;
+    size_t count = 0;
+    if (!tracks || capacity == 0 || !track_count) return -1;
+    *track_count = 0;
+    if (plugin_http_request("GET", "/music/library", NULL,
+                            response, sizeof(response)) != 0)
+        return -2;
+
+    line = response;
+    while (*line && count < capacity && count < PS3AI_MUSIC_MAX_TRACKS) {
+        char *fields[4];
+        char *cursor;
+        int field;
+        next = strchr(line, '\n');
+        if (next) *next++ = '\0';
+        {
+            size_t n = strlen(line);
+            if (n && line[n - 1] == '\r') line[n - 1] = '\0';
+        }
+        cursor = line;
+        fields[0] = cursor;
+        for (field = 1; field < 4; ++field) {
+            char *tab = strchr(cursor, '\t');
+            if (!tab) break;
+            *tab = '\0';
+            cursor = tab + 1;
+            fields[field] = cursor;
+        }
+        if (field == 4 && fields[0][0] && fields[1][0]) {
+            music_copy_field(tracks[count].video_id,
+                             sizeof(tracks[count].video_id),
+                             fields[0], strlen(fields[0]));
+            music_copy_field(tracks[count].title,
+                             sizeof(tracks[count].title),
+                             fields[1], strlen(fields[1]));
+            music_copy_field(tracks[count].artist,
+                             sizeof(tracks[count].artist),
+                             fields[2], strlen(fields[2]));
+            tracks[count].duration_seconds = atoi(fields[3]);
+            ++count;
+        }
+        if (!next) break;
+        line = next;
+    }
+    *track_count = count;
+    return count ? 0 : -3;
+}
+
 static int perform_request(void)
 {
     int fd = -1;
