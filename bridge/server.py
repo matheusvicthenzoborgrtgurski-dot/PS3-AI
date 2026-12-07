@@ -52,6 +52,129 @@ SEARCH_HINTS = (
 )
 
 
+KNOWLEDGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge.json")
+KNOWLEDGE_MAX_ITEMS = 300
+
+
+class BrewologyParser(HTMLParser):
+    """Collect PS3 release links from Brewology's public new-releases page."""
+    def __init__(self):
+        HTMLParser.__init__(self)
+        self.items = []
+        self.current = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "a":
+            href = attrs.get("href", "")
+            if href.startswith("/"):
+                href = "https://store.brewology.com" + href
+            if href.startswith("https://store.brewology.com/"):
+                self.current = {"title": "", "url": href, "snippet": ""}
+                self.items.append(self.current)
+
+    def handle_data(self, data):
+        if self.current is not None:
+            value = re.sub(r"\\s+", " ", data).strip()
+            if value:
+                self.current["title"] = (self.current["title"] + " " + value).strip()
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.current = None
+
+
+def search_brewology():
+    """Read Brewology's public PS3 release list; never download or execute files."""
+    request = Request(
+        "https://store.brewology.com/ps3/new/",
+        headers={"User-Agent": "Mozilla/5.0 (compatible; PS3AI/1.0)"}
+    )
+    with urlopen(request, timeout=12) as response:
+        page = response.read(350000).decode("utf-8", "replace")
+    parser = BrewologyParser()
+    parser.feed(page)
+    results = []
+    seen = set()
+    for item in parser.items:
+        title = _clean_text(item.get("title", ""))
+        url = item.get("url", "")
+        if not title or url in seen:
+            continue
+        seen.add(url)
+        results.append({
+            "title": title[:180],
+            "url": url[:700],
+            "snippet": "Listagem pública de lançamentos e atualizações de homebrew para PS3 no Brewology.",
+            "engine": "Brewology"
+        })
+        if len(results) >= MAX_SEARCH_RESULTS:
+            break
+    return results
+
+
+def _knowledge_read():
+    try:
+        with open(KNOWLEDGE_FILE, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def update_knowledge(items):
+    """Persist source metadata only; never store or execute downloaded code."""
+    if not items:
+        return 0
+    data = _knowledge_read()
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    by_url = {item.get("url"): item for item in data if isinstance(item, dict)}
+    added = 0
+    for item in items:
+        url = item.get("url", "")
+        if not url.startswith(("https://", "http://")):
+            continue
+        record = {
+            "title": _clean_text(item.get("title", ""))[:180],
+            "url": url[:700],
+            "snippet": _clean_text(item.get("snippet", ""))[:500],
+            "source": item.get("engine", "Web")[:40],
+            "seen_at": now
+        }
+        if url not in by_url:
+            added += 1
+        by_url[url] = record
+    saved = list(by_url.values())[-KNOWLEDGE_MAX_ITEMS:]
+    temp_path = KNOWLEDGE_FILE + ".tmp"
+    try:
+        with open(temp_path, "w", encoding="utf-8") as handle:
+            json.dump(saved, handle, ensure_ascii=False, indent=2)
+        os.replace(temp_path, KNOWLEDGE_FILE)
+    except OSError:
+        return 0
+    return added
+
+
+def search_knowledge(question, limit=4):
+    """Retrieve previously seen sources by overlapping meaningful query words."""
+    words = set(re.findall(r"[a-z0-9]{3,}", question.lower()))
+    ignored = {"pesquise", "pesquisa", "sobre", "para", "com", "uma", "que", "como",
+               "the", "and", "for", "from", "what", "latest", "recent"}
+    words -= ignored
+    if not words:
+        return []
+    ranked = []
+    for item in _knowledge_read():
+        if not isinstance(item, dict):
+            continue
+        text = " ".join((item.get("title", ""), item.get("snippet", ""), item.get("url", ""))).lower()
+        score = sum(1 for word in words if word in text)
+        if score:
+            ranked.append((score, item))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _, item in ranked[:limit]]
+
+
 class SearchParser(HTMLParser):
     """Extract DuckDuckGo HTML result titles, links and snippets."""
     def __init__(self):
@@ -168,7 +291,20 @@ def search_web(question):
     query = question.strip()[:300]
     errors = []
 
-    # 1) DuckDuckGo HTML
+    # 1) Direct source: Brewology's PS3 release catalogue.
+    ps3_topic = any(term in question.lower() for term in (
+        "ps3", "playstation", "homebrew", "hen", "cfw", "webman", "multiman"
+    ))
+    if ps3_topic:
+        try:
+            direct = search_brewology()
+            direct = _keep_relevant(direct, question)
+            if direct:
+                return direct
+        except (HTTPError, URLError, TimeoutError, ValueError):
+            pass
+
+    # 2) DuckDuckGo HTML
     try:
         request = Request(
             SEARCH_URL + "?" + urlencode({"q": query, "kl": "br-pt"}),
@@ -207,7 +343,7 @@ def search_web(question):
     else:
         search_query = query
 
-    # 2) Bing RSS, accepting only hits related to the requested subject.
+    # 3) Bing RSS, accepting only hits related to the requested subject.
     try:
         results = _rss_search(BING_RSS_URL, {"q": search_query}, "Bing RSS")
         results = _keep_relevant(results, question)
@@ -216,7 +352,7 @@ def search_web(question):
     except (HTTPError, URLError, TimeoutError, ValueError, ET.ParseError) as exc:
         errors.append("Bing RSS: " + str(exc))
 
-    # 3) Google News RSS, also filtered for topic relevance.
+    # 4) Google News RSS, also filtered for topic relevance.
     try:
         results = _rss_search(
             GOOGLE_NEWS_RSS_URL,
@@ -277,49 +413,6 @@ def search_github(question):
         if len(results) >= 5:
             break
     return results
-
-
-def consult_gemini(question, research_context):
-    """Ask Gemini for an independent analysis; the key stays on the bridge device."""
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if not api_key:
-        return None
-    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
-    prompt = (
-        "Voce e uma segunda IA consultada pelo PS3-AI. Responda em portugues. "
-        "Analise a pergunta e, se houver, os resultados de pesquisa fornecidos. "
-        "Separe fatos confirmados de suposicoes, nao invente fontes nem datas e "
-        "avise se os resultados nao forem suficientes. Seja conciso.\n\n"
-        "PERGUNTA DO USUARIO:\n" + question[:3000] +
-        "\n\nCONTEXTO E RESULTADOS DISPONIVEIS:\n" + research_context[-9000:]
-    )
-    payload = json.dumps({
-        "contents": [{"parts": [{"text": prompt}]}],
-        "generationConfig": {"temperature": 0.3, "maxOutputTokens": 500}
-    }).encode("utf-8")
-    request = Request(
-        "https://generativelanguage.googleapis.com/v1beta/models/"
-        + model + ":generateContent",
-        data=payload,
-        headers={
-            "x-goog-api-key": api_key,
-            "Content-Type": "application/json"
-        },
-        method="POST"
-    )
-    try:
-        with urlopen(request, timeout=45) as response:
-            data = json.loads(response.read().decode("utf-8"))
-        candidates = data.get("candidates") or []
-        if not candidates:
-            return None
-        parts = ((candidates[0].get("content") or {}).get("parts") or [])
-        answer = "".join(
-            part.get("text", "") for part in parts if isinstance(part, dict)
-        ).strip()
-        return answer[:5000] or None
-    except (HTTPError, URLError, TimeoutError, ValueError, KeyError, TypeError):
-        return None
 
 
 def send_json(handler, status, payload):
@@ -429,6 +522,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
         )
         question = safe_messages[-1]["content"]
         search_results = []
+        stored_results = search_knowledge(question)
         search_error = False
         if wants_web_search(question):
             try:
@@ -471,15 +565,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     "so que um projeto esteja atualizado, seguro ou funcional."
                 )
 
-        gemini_reply = consult_gemini(question, context)
-        if gemini_reply:
-            context += (
-                "\n\n[SEGUNDA ANALISE DO GEMINI - modelo "
-                + os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
-                + "]\n" + gemini_reply
-                + "\nConsidere esta analise como uma segunda opiniao, "
-                "compare-a com as fontes e corrija divergencias antes de responder."
-            )
+        if search_results:
+            update_knowledge(search_results)
+        if stored_results:
+            context += "\\n\\n[BASE LOCAL - fontes consultadas anteriormente; confirme a atualidade]\\n"
+            for index, item in enumerate(stored_results, 1):
+                context += (
+                    str(index) + ". [" + item.get("source", "Web") + "] "
+                    + item.get("title", "") + "\\n"
+                    + item.get("url", "") + "\\n"
+                    + item.get("snippet", "") + "\\n"
+                )
+            context += "Estas fontes foram guardadas de consultas anteriores; use a data da consulta atual para validar se ainda são recentes.\\n"
 
         safe_messages[0]["content"] = SYSTEM_PROMPT + context
 
@@ -523,8 +620,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "model": result.get("model", MODEL),
                 "web_search_used": any(item.get("engine") != "GitHub" for item in search_results),
                 "github_search_used": bool(github_results),
-                "gemini_used": bool(gemini_reply),
-                "gemini_model": os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite") if gemini_reply else None,
+                "knowledge_used": bool(stored_results),
+                "knowledge_saved": len(search_results),
                 "sources": [{"title": item["title"], "url": item["url"],
                              "engine": item.get("engine", "Web")}
                             for item in search_results]
@@ -546,7 +643,7 @@ if __name__ == "__main__":
     print("PS3-AI bridge listening on %s:%d (model: %s)" % (HOST, PORT, MODEL))
     print("Web search: %s" % ("enabled" if WEB_SEARCH_ENABLED else "disabled"))
     print("GitHub search: enabled (public repositories, rate-limited)")
-    print("Gemini: %s" % ("enabled" if os.environ.get("GEMINI_API_KEY") else "not configured"))
+    print("Local knowledge base: %s" % KNOWLEDGE_FILE)
     print("Set OPENROUTER_API_KEY in the environment; never put it in the PS3 PKG.")
     if not os.environ.get("PS3AI_BRIDGE_TOKEN"):
         print("WARNING: PS3AI_BRIDGE_TOKEN is empty; set one to restrict LAN access.")
