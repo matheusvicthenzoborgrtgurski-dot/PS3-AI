@@ -6,7 +6,7 @@
 #define PS3AI_MUSIC_MAX_TRACKS 64
 
 typedef struct {
-    char video_id[16];
+    char video_id[32];
     char title[96];
     char artist[96];
     char kind[2]; /* M = music track, P = playlist */
