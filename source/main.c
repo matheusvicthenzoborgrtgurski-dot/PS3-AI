@@ -3,6 +3,8 @@
 #include <unistd.h>
 #include <sysutil/sysutil.h>
 
+#include "audio_player.h"
+
 #include "bridge_client.h"
 #include "chat.h"
 #include "controller.h"
@@ -116,6 +118,8 @@ int main(void)
         return 1;
 
     rsx_renderer_draw_chat(&g_chat, "RSX INICIADO");
+    /* Audio is optional: missing files or audio-device errors must not stop the chat. */
+    (void)audio_player_init();
 
     if (controller_init() == 0) {
         strncpy(status, "CONTROLE CONECTADO", sizeof(status) - 1);
@@ -405,6 +409,7 @@ int main(void)
         keyboard_input_shutdown();
     controller_shutdown();
     bridge_client_shutdown();
+    audio_player_shutdown();
     rsx_renderer_shutdown();
     return 0;
 }
