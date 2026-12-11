@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 import re
 import sys
 import time
+import unicodedata
 from datetime import datetime
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -62,6 +63,8 @@ KNOWLEDGE_MAX_ITEMS = 300
 # DHCP-safe discovery: the authenticated PS3 connection registers its source IP.
 PS3_CLIENT_IP = None
 WEBMAN_TIMEOUT = 4
+PENDING_PS3_COMMANDS = {}
+PS3_COMMAND_CONFIRM_TIMEOUT = 90
 
 
 class BrewologyParser(HTMLParser):
@@ -499,6 +502,148 @@ def _webman_status_text():
     text = _clean_text(raw)
     return text[:5000] if text else None
 
+
+def _normalize_command_text(value):
+    value = unicodedata.normalize("NFKD", (value or "").lower())
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"\\s+", " ", value).strip()
+
+
+def _webman_command(path):
+    """Send one non-retried state-changing request; never duplicate power actions."""
+    if not PS3_CLIENT_IP:
+        raise RuntimeError("ps3_not_registered")
+    if path not in ("/restart.ps3", "/shutdown.ps3"):
+        raise ValueError("unsupported_command")
+    request = Request(
+        "http://" + PS3_CLIENT_IP + path,
+        headers={"User-Agent": "PS3AI-Bridge/1.0"},
+        method="GET"
+    )
+    with urlopen(request, timeout=3) as response:
+        status = response.getcode()
+        response.read(512)
+        if status < 200 or status >= 300:
+            raise RuntimeError("webman_http_" + str(status))
+        return status
+
+
+def _handle_local_ps3_command(handler, question):
+    """Handle the four supported PS3 functions without asking the language model."""
+    global PENDING_PS3_COMMANDS
+    now = time.time()
+    client_ip = handler.client_address[0]
+    text = _normalize_command_text(question)
+
+    for ip, pending in list(PENDING_PS3_COMMANDS.items()):
+        if now - pending.get("created", 0) > PS3_COMMAND_CONFIRM_TIMEOUT:
+            PENDING_PS3_COMMANDS.pop(ip, None)
+
+    pending = PENDING_PS3_COMMANDS.get(client_ip)
+    if pending:
+        if any(term in text for term in ("nao", "cancelar", "cancela", "desistir")):
+            PENDING_PS3_COMMANDS.pop(client_ip, None)
+            send_json(handler, 200, {
+                "ok": True, "reply": "Operacao cancelada. Nenhum comando foi enviado ao PS3.",
+                "local_command": True
+            })
+            return True
+        confirms = any(term in text for term in (
+            "sim", "confirmo", "confirmar", "autorizo", "pode"
+        ))
+        if confirms:
+            PENDING_PS3_COMMANDS.pop(client_ip, None)
+            endpoint = "/restart.ps3" if pending["action"] == "restart" else "/shutdown.ps3"
+            label = "reinicializacao" if pending["action"] == "restart" else "desligamento"
+            try:
+                status = _webman_command(endpoint)
+                reply = (
+                    "O webMAN MOD aceitou a solicitacao de " + label +
+                    " (HTTP " + str(status) + "). O PS3 deve iniciar a operacao agora. "
+                    "A ponte nao consegue verificar o termino fisico da operacao."
+                )
+            except HTTPError as exc:
+                reply = (
+                    "O webMAN recusou a solicitacao de " + label +
+                    " (HTTP " + str(exc.code) + "). Verifique a configuracao/permissao do webMAN. "
+                    "Nenhuma confirmacao de execucao foi recebida."
+                )
+            except (URLError, TimeoutError, OSError, RuntimeError) as exc:
+                reply = (
+                    "Nao foi possivel confirmar a resposta do webMAN para " + label +
+                    ". Como a conexao pode cair durante a operacao, confira o estado do PS3 "
+                    "antes de tentar novamente. Detalhe: " + type(exc).__name__ + "."
+                )
+            send_json(handler, 200, {"ok": True, "reply": reply, "local_command": True})
+            return True
+        PENDING_PS3_COMMANDS.pop(client_ip, None)
+
+    if text.startswith(("nao ", "nao quero", "nao precisa")):
+        return False
+
+    if any(term in text for term in ("reiniciar", "reinicie", "reinicializar", "restart")):
+        if any(term in text for term in ("como ", "o que e", "o que significa", "explica", "sobre")):
+            return False
+        PENDING_PS3_COMMANDS[client_ip] = {"action": "restart", "created": now}
+        send_json(handler, 200, {
+            "ok": True,
+            "reply": "Voce pediu para reiniciar o PS3. Para confirmar, responda SIM. "
+                     "Para cancelar, responda NAO. Nenhuma acao foi enviada ainda.",
+            "local_command": True
+        })
+        return True
+
+    if any(term in text for term in ("desligar", "desligue", "desligamento", "shutdown")):
+        if any(term in text for term in ("como ", "o que e", "o que significa", "explica", "sobre")):
+            return False
+        PENDING_PS3_COMMANDS[client_ip] = {"action": "shutdown", "created": now}
+        send_json(handler, 200, {
+            "ok": True,
+            "reply": "Voce pediu para desligar o PS3. Para confirmar, responda SIM. "
+                     "Para cancelar, responda NAO. Nenhuma acao foi enviada ainda.",
+            "local_command": True
+        })
+        return True
+
+    asks_temperature = any(term in text for term in (
+        "temperatura", "temperaturas", "cpu", "rsx", "ventoinha", "fan"
+    ))
+    asks_system = any(term in text for term in (
+        "informacoes do sistema", "informacao do sistema", "status do ps3",
+        "estado do ps3", "dados do sistema", "informacoes do console",
+        "informacao do console"
+    ))
+    if asks_temperature or asks_system:
+        if not PS3_CLIENT_IP:
+            send_json(handler, 503, {
+                "ok": False, "error": "ps3_not_registered",
+                "reply": "O PS3 ainda nao foi detectado pela ponte. Abra o PS3-AI no console e tente novamente."
+            })
+            return True
+        try:
+            status_text = _webman_status_text()
+        except (HTTPError, URLError, TimeoutError, OSError):
+            send_json(handler, 502, {
+                "ok": False, "error": "webman_unreachable",
+                "reply": "Nao consegui consultar o webMAN MOD. Verifique se ele esta ativo e tente novamente."
+            })
+            return True
+        if not status_text:
+            send_json(handler, 502, {
+                "ok": False, "error": "webman_empty_response",
+                "reply": "O webMAN MOD respondeu sem dados de sistema."
+            })
+            return True
+        heading = "Temperatura e monitoramento" if asks_temperature else "Informacoes do sistema"
+        send_json(handler, 200, {
+            "ok": True,
+            "reply": heading + " - dados recebidos diretamente do webMAN MOD:\\n" + status_text,
+            "local_command": True
+        })
+        return True
+    return False
+
+
 def _asks_about_ps3_status(question):
     value = (question or '').lower()
     return any(term in value for term in (
@@ -631,9 +776,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-        if not api_key:
-            send_json(self, 503, {"ok": False, "error": "bridge_not_configured"})
-            return
 
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -682,6 +824,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "Nao use uma data antiga aprendida no treinamento."
         )
         question = safe_messages[-1]["content"]
+        if _handle_local_ps3_command(self, question):
+            return
+        if not api_key:
+            send_json(self, 503, {"ok": False, "error": "bridge_not_configured"})
+            return
         search_results = []
         stored_results = search_knowledge(question)
         search_error = False
