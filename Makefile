@@ -16,6 +16,7 @@ SFOXML    := $(PS3DEV)/bin/sfo.xml
 BUILDDIR  := build
 
 OFILES := \
+    source/audio_player.o \\
     source/main.o \
     source/app_state.o \
     source/assistant.o \
