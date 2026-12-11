@@ -18,12 +18,9 @@ static s32 g_sysutil_slot = -1;
 static ps3ai_chat g_chat;
 static ps3ai_mouse_state g_mouse;
 
-static const char *g_webman_prompts[7] = {
+static const char *g_webman_prompts[4] = {
     "Consulte a temperatura atual do PS3 usando o webMAN MOD.",
-    "Consulte a ventoinha e explique como ajustar. Nao altere nada sem minha confirmacao.",
     "Mostre as informacoes do sistema do PS3.",
-    "Liste os jogos disponiveis e explique as opcoes de gerenciamento.",
-    "Verifique como integrar e acessar o FTP do webMAN MOD.",
     "Quero reiniciar o PS3. Apresente uma confirmacao antes de executar.",
     "Quero desligar o PS3. Apresente uma confirmacao antes de executar."
 };
@@ -180,10 +177,10 @@ int main(void)
                 s32 card_start_y = 76 * scale;
                 s32 available_h = (s32)rsx_renderer_height() -
                                   82 * scale - margin - card_start_y -
-                                  card_gap * 2;
-                s32 card_h = available_h / 3;
+                                  card_gap;
+                s32 card_h = available_h / 2;
                 s32 card_w = ((s32)rsx_renderer_width() -
-                              margin * 2 - card_gap * 2) / 3;
+                              margin * 2 - card_gap) / 2;
                 s32 col, row;
 
                 if (card_h > 76 * scale) card_h = 76 * scale;
@@ -192,13 +189,13 @@ int main(void)
                 row = (g_mouse.y - card_start_y) / (card_h + card_gap);
 
                 if (g_mouse.x >= margin &&
-                    g_mouse.x < margin + 3 * card_w + 2 * card_gap &&
+                    g_mouse.x < margin + 2 * card_w + card_gap &&
                     g_mouse.y >= card_start_y &&
-                    row >= 0 && row < 3 && col >= 0 && col < 3 &&
+                    row >= 0 && row < 2 && col >= 0 && col < 2 &&
                     g_mouse.x < margin + col * (card_w + card_gap) + card_w &&
                     g_mouse.y < card_start_y + row * (card_h + card_gap) + card_h) {
-                    int suggestion = (int)(row * 3 + col);
-                    if (suggestion < 7) {
+                    int suggestion = (int)(row * 2 + col);
+                    if (suggestion < 4) {
                         strncpy(g_chat.input, g_webman_prompts[suggestion],
                                 sizeof(g_chat.input) - 1);
                         g_chat.input[sizeof(g_chat.input) - 1] = '\0';
