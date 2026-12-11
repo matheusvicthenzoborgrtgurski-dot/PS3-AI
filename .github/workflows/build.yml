@@ -78,10 +78,9 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist
+          # This pkg utility lists raw PKGs, but reports Unsupported Type for finalized NPDRM PKGs.
+          # Inspect the raw package for file paths; validate the finalized package header below.
           "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg > dist/debug-package-list.txt
-          "$PS3DEV/bin/pkg" -l dist/PS3-AI.pkg > dist/final-package-list.txt
-          grep -F 'USRDIR/EBOOT.BIN' dist/final-package-list.txt
-          grep -F 'USRDIR/PS3-AI.CFG' dist/final-package-list.txt
           grep -F 'USRDIR/EBOOT.BIN' dist/debug-package-list.txt
           grep -F 'USRDIR/PS3-AI.CFG' dist/debug-package-list.txt
           cat dist/SHA256SUMS.txt
