@@ -17,6 +17,16 @@ static s32 g_sysutil_slot = -1;
 
 static ps3ai_chat g_chat;
 static ps3ai_mouse_state g_mouse;
+
+static const char *g_webman_prompts[7] = {
+    "Consulte a temperatura atual do PS3 usando o webMAN MOD.",
+    "Consulte a ventoinha e explique como ajustar. Nao altere nada sem minha confirmacao.",
+    "Mostre as informacoes do sistema do PS3.",
+    "Liste os jogos disponiveis e explique as opcoes de gerenciamento.",
+    "Verifique como integrar e acessar o FTP do webMAN MOD.",
+    "Quero reiniciar o PS3. Apresente uma confirmacao antes de executar.",
+    "Quero desligar o PS3. Apresente uma confirmacao antes de executar."
+};
 static int g_plugins_screen;
 static int g_music_screen;
 static int g_selected_plugin;
@@ -97,8 +107,6 @@ int main(void)
     chat_init(&g_chat);
     if (plugin_storage_init() != 0)
         strncpy(status, "AVISO: PASTA DE PLUGINS INDISPONIVEL", sizeof(status) - 1);
-    chat_add_message(&g_chat, PS3AI_CHAT_SYSTEM,
-                     "Ola! Sou a PS3 AI. Digite uma mensagem para comecar.");
 
     memset(&g_mouse, 0, sizeof(g_mouse));
 
@@ -315,6 +323,43 @@ int main(void)
                         g_plugins_screen = 1;
                         if (bridge_ready)
                             (void)bridge_client_plugins(g_plugin_states);
+                    } else if (g_chat.count == 0) {
+                        s32 card_gap = 8 * scale;
+                        s32 card_start_y = 76 * scale;
+                        s32 card_w = ((s32)rsx_renderer_width() -
+                                      margin * 2 - card_gap * 2) / 3;
+                        s32 available_h = (s32)rsx_renderer_height() -
+                                          82 * scale - margin -
+                                          card_start_y - card_gap * 2;
+                        s32 card_h = available_h / 3;
+                        s32 max_card_h = 76 * scale;
+                        s32 col, row;
+                        if (card_h > max_card_h) card_h = max_card_h;
+                        col = (g_mouse.x - margin) / (card_w + card_gap);
+                        row = (g_mouse.y - card_start_y) / (card_h + card_gap);
+                        if (g_mouse.x >= margin &&
+                            g_mouse.x < margin + 3 * card_w + 2 * card_gap &&
+                            g_mouse.y >= card_start_y &&
+                            row >= 0 && row < 3 && col >= 0 && col < 3 &&
+                            g_mouse.x < margin + col * (card_w + card_gap) + card_w &&
+                            g_mouse.y < card_start_y + row * (card_h + card_gap) + card_h) {
+                            int suggestion = (int)(row * 3 + col);
+                            if (suggestion < 7) {
+                                strncpy(g_chat.input, g_webman_prompts[suggestion],
+                                        sizeof(g_chat.input) - 1);
+                                g_chat.input[sizeof(g_chat.input) - 1] = '\0';
+                                g_chat.input_length = (u32)strlen(g_chat.input);
+                                strncpy(status, "SUGESTAO ADICIONADA AO CHAT - PRESSIONE ENVIAR",
+                                        sizeof(status) - 1);
+                            }
+                        } else {
+                            s32 composer_h = 76 * scale;
+                            s32 button_x = (s32)rsx_renderer_width() - margin - 100 * scale;
+                            s32 button_y = (s32)rsx_renderer_height() - composer_h + 12 * scale;
+                            if (g_mouse.x >= button_x && g_mouse.x < button_x + 100 * scale &&
+                                g_mouse.y >= button_y && g_mouse.y < button_y + 52 * scale)
+                                send_requested = 1;
+                        }
                     } else {
                         s32 composer_h = 76 * scale;
                         s32 button_x = (s32)rsx_renderer_width() - margin - 100 * scale;
