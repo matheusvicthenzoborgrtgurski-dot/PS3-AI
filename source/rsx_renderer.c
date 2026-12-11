@@ -286,6 +286,57 @@ static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
     }
     return count ? count : 1;
 }
+static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
+                                   s32 margin, s32 header_h, s32 composer_h)
+{
+    static const char *titles[7] = {
+        "TEMPERATURA", "VENTOINHA", "SISTEMA", "JOGOS",
+        "FTP", "REINICIAR", "DESLIGAR"
+    };
+    static const char *descriptions[7] = {
+        "Consultar temperatura", "Consultar e ajustar", "Informacoes do console",
+        "Listar e gerenciar", "Integrar FTP", "Com confirmacao", "Com confirmacao"
+    };
+    const u32 panel2 = rgb(23, 34, 62);
+    const u32 aqua = rgb(65, 211, 190);
+    const u32 purple = rgb(116, 82, 202);
+    const u32 white = rgb(235, 243, 252);
+    const u32 muted = rgb(137, 158, 185);
+    s32 gap = 8 * scale;
+    s32 start_y = header_h + 12 * scale;
+    s32 card_w = ((s32)g_width - margin * 2 - gap * 2) / 3;
+    s32 available_h = (s32)g_height - composer_h - margin -
+                      start_y - gap * 2;
+    s32 card_h = available_h / 3;
+    s32 max_card_h = 76 * scale;
+    s32 i;
+
+    if (card_h > max_card_h) card_h = max_card_h;
+    if (card_h < 42 * scale) card_h = 42 * scale;
+
+    draw_text(fb, margin, header_h + 2 * scale,
+              "ATALHOS WEBMAN MOD - CLIQUE PARA PREPARAR UMA MENSAGEM",
+              aqua, scale);
+
+    for (i = 0; i < 7; ++i) {
+        s32 col = i % 3;
+        s32 row = i / 3;
+        s32 x = margin + col * (card_w + gap);
+        s32 y = start_y + row * (card_h + gap);
+        fill_rect(fb, x, y, card_w, card_h,
+                  (i == 5 || i == 6) ? purple : aqua);
+        fill_rect(fb, x + 2 * scale, y + 2 * scale,
+                  card_w - 4 * scale, card_h - 4 * scale, panel2);
+        fill_rect(fb, x + 2 * scale, y + 2 * scale,
+                  4 * scale, card_h - 4 * scale,
+                  (i == 5 || i == 6) ? rgb(235, 178, 95) : aqua);
+        draw_text(fb, x + 14 * scale, y + 16 * scale,
+                  titles[i], white, scale);
+        draw_text(fb, x + 14 * scale, y + 38 * scale,
+                  descriptions[i], muted, scale);
+    }
+}
+
 static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char *status)
 {
     u32 count;
@@ -328,17 +379,7 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     count = chat ? chat_visible_count(chat) : 0;
     y = (s32)g_height - composer_h - 12 * scale;
     if (!count) {
-        s32 welcome_y = header_h + 58 * scale;
-        fill_rect(fb, margin * 2, welcome_y - 14 * scale,
-                  (s32)g_width - margin * 4, 112 * scale, panel2);
-        fill_rect(fb, margin * 2, welcome_y - 14 * scale,
-                  4 * scale, 112 * scale, aqua);
-        draw_text(fb, margin * 2 + 18 * scale, welcome_y,
-                  "OLA! EU SOU A PS3 AI.", aqua, scale);
-        draw_text(fb, margin * 2 + 18 * scale, welcome_y + 28 * scale,
-                  "SUA CONVERSA APARECERA AQUI.", white, scale);
-        draw_text(fb, margin * 2 + 18 * scale, welcome_y + 52 * scale,
-                  "DIGITE UMA MENSAGEM PARA COMECAR.", muted, scale);
+        draw_suggestion_cards(fb, scale, margin, header_h, composer_h);
     } else {
         u32 row;
         u32 max_chars = (u32)(((s32)g_width - margin * 4 - 28 * scale) /
