@@ -7,6 +7,7 @@ import ipaddress
 import xml.etree.ElementTree as ET
 import re
 import sys
+import time
 from datetime import datetime
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -449,13 +450,36 @@ def _is_private_client_ip(value):
     except ValueError:
         return False
 
+def _urlopen_with_retry(request_factory, timeout, attempts=3, label="servico"):
+    """Retry transient network/provider failures without repeating the user's command."""
+    retryable_statuses = (408, 425, 429, 500, 502, 503, 504)
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            with urlopen(request_factory(), timeout=timeout) as response:
+                return response.read()
+        except HTTPError as exc:
+            last_error = exc
+            if exc.code not in retryable_statuses:
+                raise
+        except (URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+        if attempt + 1 < attempts:
+            delay = attempt + 1
+            sys.stderr.write("[PS3AI] %s falhou (%s); nova tentativa %d/%d em %ds.\\n" %
+                             (label, type(last_error).__name__, attempt + 2, attempts, delay))
+            time.sleep(delay)
+    raise last_error
+
+
 def _webman_status_text():
     if not PS3_CLIENT_IP:
         return None
-    request = Request('http://' + PS3_CLIENT_IP + '/cpursx.ps3',
-                      headers={'User-Agent': 'PS3AI-Bridge/1.0'})
-    with urlopen(request, timeout=WEBMAN_TIMEOUT) as response:
-        raw = response.read(12000).decode('utf-8', 'replace')
+    def make_request():
+        return Request('http://' + PS3_CLIENT_IP + '/cpursx.ps3',
+                       headers={'User-Agent': 'PS3AI-Bridge/1.0'})
+    raw = _urlopen_with_retry(make_request, WEBMAN_TIMEOUT, attempts=2,
+                              label="webMAN").decode('utf-8', 'replace')
     text = _clean_text(raw)
     return text[:5000] if text else None
 
@@ -739,8 +763,22 @@ class BridgeHandler(BaseHTTPRequestHandler):
         )
 
         try:
-            with urlopen(request, timeout=60) as response:
-                result = json.loads(response.read().decode("utf-8"))
+            def make_provider_request():
+                return Request(
+                    API_URL,
+                    data=payload,
+                    headers={
+                        "Authorization": "Bearer " + api_key,
+                        "Content-Type": "application/json",
+                        "X-OpenRouter-Title": "PS3-AI"
+                    },
+                    method="POST"
+                )
+            provider_raw = _urlopen_with_retry(
+                make_provider_request, timeout=35, attempts=3,
+                label="OpenRouter"
+            )
+            result = json.loads(provider_raw.decode("utf-8"))
             choices = result.get("choices") or []
             if not choices:
                 send_json(self, 502, {"ok": False, "error": "empty_ai_response"})
@@ -767,6 +805,7 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             for item in search_results]
             })
         except HTTPError as exc:
+            sys.stderr.write("[PS3AI] OpenRouter terminou com HTTP %d após retentativas.\\n" % exc.code)
             status = 429 if exc.code == 429 else 502
             send_json(self, status, {
                 "ok": False,
