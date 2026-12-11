@@ -306,6 +306,9 @@ static int perform_request(void)
     int body_length, request_length, status = 0;
     size_t received = 0;
 
+    /* Refresh DHCP discovery on every request before sending chat. */
+    (void)plugin_http_request("POST", "/register", "{}", NULL, 0);
+
     if (json_escape(g_message, escaped, sizeof(escaped)) < 0)
         return -1;
     body_length = snprintf(body, sizeof(body), "{\"messages\":[");
