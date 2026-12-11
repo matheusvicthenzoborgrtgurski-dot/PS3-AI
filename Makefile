@@ -1,5 +1,5 @@
 # PS3-AI - native PSL1GHT build, following the known-good PS3-CHATGPT-HOMEBREW build rules.
-# YouTube Music library browsing is compiled into the existing bridge and RSX sources.
+# Native PS3-AI chat and OpenRouter bridge.
 ifneq ($(strip $(PSL1GHT)),)
 else ifneq ($(strip $(PS3DEV)),)
 export PSL1GHT := $(PS3DEV)
@@ -25,7 +25,6 @@ OFILES := \
     source/controller.o \
     source/keyboard_input.o \
     source/mouse_input.o \
-    source/plugin_storage.o \
     source/rsx_renderer.o
 
 CFLAGS  = -O2 -g -Wall -Wextra -std=gnu99 -mcpu=cell $(MACHDEP) $(LIBPSL1GHT_INC) -I$(PS3DEV)/portlibs/ppu/include -Iinclude
