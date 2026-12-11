@@ -141,7 +141,8 @@ static void audio_worker(void *arg)
             sysThreadYield();
             continue;
         }
-        read_index = g_config.readIndex;
+        /* PSL1GHT exposes readIndex as the address of the hardware index. */
+        read_index = (u32)(*(volatile u64 *)(u64)g_config.readIndex);
         if (write_index == read_index) {
             sysThreadYield();
             continue;
