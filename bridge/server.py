@@ -812,7 +812,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 "error": "openrouter_rate_limit" if exc.code == 429 else "openrouter_request_failed",
                 "provider_status": exc.code
             })
-        except (URLError, TimeoutError):
+        except (URLError, TimeoutError, OSError):
+            sys.stderr.write("[PS3AI] OpenRouter indisponivel mesmo apos retentativas.\\n")
             send_json(self, 502, {"ok": False, "error": "openrouter_unreachable"})
         except (ValueError, KeyError, TypeError):
             send_json(self, 502, {"ok": False, "error": "invalid_provider_response"})
