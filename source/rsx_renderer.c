@@ -295,7 +295,6 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     s32 composer_h = 82 * scale;
     s32 line_h = 12 * scale;
     s32 y;
-    s32 plugin_x = (s32)g_width - margin - 150 * scale;
     const u32 bg = rgb(7, 11, 27);
     const u32 panel = rgb(16, 24, 47);
     const u32 panel2 = rgb(23, 34, 62);
@@ -310,11 +309,6 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     fill_rect(fb, margin, 15 * scale, 5 * scale, 34 * scale, aqua);
     draw_text(fb, margin + 16 * scale, 17 * scale, "PS3 AI", white, scale);
     draw_text(fb, margin + 16 * scale, 37 * scale, "ASSISTENTE INTELIGENTE", muted, scale);
-
-    /* Visible mouse target: same position and bounds used by main.c. */
-    fill_rect(fb, plugin_x, 11 * scale, 150 * scale, 42 * scale, purple);
-    fill_rect(fb, plugin_x, 11 * scale, 4 * scale, 42 * scale, aqua);
-    draw_text(fb, plugin_x + 18 * scale, 28 * scale, "PLUGINS", white, scale);
 
     /* Main conversation surface with a separate fixed composer. */
     fill_rect(fb, margin, header_h + 12 * scale,
