@@ -289,13 +289,12 @@ static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
 static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
                                    s32 margin, s32 header_h, s32 composer_h)
 {
-    static const char *titles[7] = {
-        "TEMPERATURA", "VENTOINHA", "SISTEMA", "JOGOS",
-        "FTP", "REINICIAR", "DESLIGAR"
+    static const char *titles[4] = {
+        "TEMPERATURA", "SISTEMA", "REINICIAR", "DESLIGAR"
     };
-    static const char *descriptions[7] = {
-        "Consultar temperatura", "Consultar e ajustar", "Informacoes do console",
-        "Listar e gerenciar", "Integrar FTP", "Com confirmacao", "Com confirmacao"
+    static const char *descriptions[4] = {
+        "Consultar CPU e RSX", "Informacoes do console",
+        "Com confirmacao", "Com confirmacao"
     };
     const u32 panel2 = rgb(23, 34, 62);
     const u32 aqua = rgb(65, 211, 190);
@@ -306,8 +305,8 @@ static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
     s32 start_y = header_h + 12 * scale;
     s32 content_w = (s32)g_width - margin * 2;
     s32 available_h = (s32)g_height - composer_h - margin -
-                      start_y - gap * 2;
-    s32 card_h = available_h / 3;
+                      start_y - gap;
+    s32 card_h = available_h / 2;
     s32 max_card_h = 76 * scale;
     s32 i;
 
@@ -318,22 +317,22 @@ static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
               "ATALHOS WEBMAN MOD - CLIQUE PARA PREPARAR UMA MENSAGEM",
               aqua, scale);
 
-    for (i = 0; i < 7; ++i) {
-        s32 col = i % 3;
-        s32 row = i / 3;
+    for (i = 0; i < 4; ++i) {
+        s32 col = i % 2;
+        s32 row = i / 2;
         /* Calculate each column from shared grid boundaries. This distributes
          * leftover pixels evenly and keeps every card edge aligned. */
-        s32 x = margin + (col * (content_w + gap)) / 3;
-        s32 right = margin + ((col + 1) * (content_w + gap)) / 3 - gap;
+        s32 x = margin + (col * (content_w + gap)) / 2;
+        s32 right = margin + ((col + 1) * (content_w + gap)) / 2 - gap;
         s32 card_w = right - x;
         s32 y = start_y + row * (card_h + gap);
         fill_rect(fb, x, y, card_w, card_h,
-                  (i == 5 || i == 6) ? purple : aqua);
+                  (i >= 2) ? purple : aqua);
         fill_rect(fb, x + 2 * scale, y + 2 * scale,
                   card_w - 4 * scale, card_h - 4 * scale, panel2);
         fill_rect(fb, x + 2 * scale, y + 2 * scale,
                   4 * scale, card_h - 4 * scale,
-                  (i == 5 || i == 6) ? rgb(235, 178, 95) : aqua);
+                  (i >= 2) ? rgb(235, 178, 95) : aqua);
         draw_text(fb, x + 14 * scale, y + 16 * scale,
                   titles[i], white, scale);
         draw_text(fb, x + 14 * scale, y + 38 * scale,
@@ -352,8 +351,8 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     s32 card_gap = 8 * scale;
     s32 card_start_y = header_h + 12 * scale;
     s32 card_available_h = (s32)g_height - composer_h - margin -
-                           card_start_y - card_gap * 2;
-    s32 card_h = card_available_h / 3;
+                           card_start_y - card_gap;
+    s32 card_h = card_available_h / 2;
     s32 suggestions_bottom;
     s32 y;
     const u32 bg = rgb(7, 11, 27);
@@ -366,7 +365,7 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
 
     if (card_h > 76 * scale) card_h = 76 * scale;
     if (card_h < 42 * scale) card_h = 42 * scale;
-    suggestions_bottom = card_start_y + 3 * card_h + 2 * card_gap + 8 * scale;
+    suggestions_bottom = card_start_y + 2 * card_h + card_gap + 8 * scale;
 
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
