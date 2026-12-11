@@ -2,74 +2,46 @@
 
 Assistente homebrew nativa para PlayStation 3, com interface retrô inspirada na XMB.
 
-## Objetivo
+## Arquitetura atual
 
-Criar uma assistente controlada pelo DualShock 3, com comandos locais para o console e integração opcional com uma IA externa por meio de uma ponte de rede.
+- Aplicativo PS3 em C/PSL1GHT: interface RSX, DualShock 3, teclado USB, mouse e conversa.
+- Bridge Android/PC em Python: conecta o PS3 à API OpenRouter e mantém a chave fora do PKG.
+- Modo offline: mensagens locais básicas quando a rede não está disponível.
+- Pesquisa na web e consulta a repositórios públicos são recursos internos da bridge, acionados conforme a pergunta; não são plugins instaláveis.
 
-## Plataforma inicial
-
-- Console de testes: PS3 Super Slim com HEN 4.93.
-- Aplicativo nativo em C, com PSL1GHT.
-- Interface 720p/1080p, navegação pelo controle.
-- Visual retrô: azul, preto, ondas e ícones inspirados na identidade visual do PS3.
-
-## Alpha 0.1 — Fundação
-
-A primeira versão será um homebrew comum iniciado pela XMB. Ela terá:
-
-- Tela inicial e menu navegável pelo DualShock 3.
-- Tela de conversa demonstrativa (sem depender da internet).
-- Estrutura modular para comandos, áudio e rede.
-- Saída segura para a XMB.
-- Workflow de compilação e empacotamento PKG, após validar o ambiente e as APIs disponíveis.
-
-## Controles planejados
+## Controles
 
 | Controle | Ação |
 |---|---|
-| Direcional ↑ / ↓ | Navegar |
-| X | Confirmar |
-| O | Voltar |
-| START | Configurações |
-| SELECT | Limpar conversa |
-| L1 / R1 | Trocar seção |
+| Direcional ↑ / ↓ | Rolar conversa |
+| X | Enviar mensagem |
+| O | Sair |
+| L1 / R1 | Rolar conversa por página |
+| Teclado USB | Digitar e enviar |
+| Mouse USB | Cursor e botão Enviar |
 
-## Arquitetura planejada
+## Bridge OpenRouter
 
-- Aplicativo PS3: interface, controle, comandos locais e áudio.
-- Ponte externa (Python): comunicação com o serviço de IA, sem tentar executar um modelo grande no PS3.
-- Modo offline: comandos e respostas básicas locais quando a rede não estiver disponível.
+A bridge fica em `bridge/server.py`. Consulte `bridge/README.md` para configurar:
 
-## Segurança
+- `OPENROUTER_API_KEY`: chave privada, somente no celular/PC.
+- `OPENROUTER_MODEL`: modelo padrão (atualmente `openrouter/free`).
+- `PS3AI_BRIDGE_TOKEN`: token compartilhado entre PS3 e bridge.
+- `PS3AI_BRIDGE_HOST` e `PS3AI_BRIDGE_PORT`: endereço local do servidor.
 
-Ações que alteram o estado do console, como desligar ou reiniciar, deverão pedir confirmação antes da execução.
+Endpoints usados pelo PS3:
 
-## Recursos adicionados na base Alpha
+- `GET /health`
+- `POST /chat`
 
-- Menu principal com seis áreas.
-- Máquina de estados para navegação pelo controle.
-- Respostas locais iniciais em português (módulo de assistente offline).
-- Catálogo de comandos com confirmação visual modelada.
-- Ações de desligar/reiniciar ainda não são executadas nesta etapa; a confirmação é apenas uma etapa de interface.
-- Áreas de música, sistema e configurações reservadas para implementação.
+Nunca coloque a chave real no repositório ou no PKG. Não exponha a porta da bridge diretamente à internet.
 
-## Integração OpenRouter — etapa inicial
+## Próximas melhorias da IA
 
-- Ponte Python criada em `bridge/server.py`, usando somente a biblioteca padrão.
-- Modelo padrão: `openrouter/free` (roteador de modelos gratuitos do OpenRouter).
-- Chave da API mantida como variável de ambiente no dispositivo que executa a ponte.
-- Protocolo local: `GET /health` e `POST /chat`.
-- O cliente C do PS3 ainda precisa da camada de rede, envio do histórico e leitura da resposta.
-- A ponte precisa ser executada em um PC ou telefone na mesma rede local do PS3.
+1. Migrar a chamada HTTP manual para o SDK oficial `openai`, apontado para a URL compatível da OpenRouter.
+2. Adicionar tentativas alternativas de modelos gratuitos com limites e tratamento de erros.
+3. Solicitar saída JSON estruturada quando o modelo suportar e validar a resposta antes de entregar ao PS3.
+4. Manter fallback de texto simples caso um modelo gratuito não aceite saída estruturada.
+5. Testar a bridge no Android antes de reconstruir o PKG.
 
-Consulte `bridge/README.md` antes de iniciar o servidor. Nunca coloque a chave real no repositório ou no PKG.
-
-## Próximas etapas
-
-1. Definir em qual dispositivo será executada a ponte Python.
-2. Testar a ponte OpenRouter nesse dispositivo.
-3. Implementar e validar a comunicação HTTP no cliente PSL1GHT.
-4. Enviar o histórico do chat e exibir as respostas da IA sem bloquear a interface RSX.
-5. Testar no PS3 e tratar erros de rede/limites gratuitos.
-
-A integração profunda com a XMB e a saudação durante a inicialização ficam para uma fase posterior. A Alpha 0.1 não será um plugin residente.
+A Alpha é um homebrew comum iniciado pela XMB, não um plugin residente.
