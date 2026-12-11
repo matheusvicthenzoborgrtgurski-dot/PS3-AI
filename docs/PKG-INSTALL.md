@@ -1,24 +1,21 @@
 # Empacotamento e instalacao do PKG
 
-O workflow de GitHub Actions gera o aplicativo nativo e o pacote de instalacao.
+O workflow de GitHub Actions gera o aplicativo nativo e os pacotes de instalacao.
 
 ## Artefato
 
-Baixe o artefato `PS3-AI-alpha-0.1-build` na execucao verde do GitHub Actions. Ele deve conter:
+Baixe o artefato `PS3-AI` na execucao verde do GitHub Actions. Ele deve conter:
 
-- `PS3-AI.elf`: executavel ELF de depuracao/construcao.
-- `PS3-AI.self`: SELF de saida da compilacao.
-- `PS3-AI.pkg`: pacote de instalacao para PS3.
+- `PS3-AI.pkg`: pacote final de instalacao para PS3.
+- `PS3-AI-debug.pkg`: pacote de depuracao.
 
-Somente o `.pkg` e instalado pela XMB. Nao renomeie ELF/SELF para PKG.
+O arquivo `PS3-AI.CFG` e incluído automaticamente em `USRDIR/PS3-AI.CFG`, ao lado de `EBOOT.BIN`.
 
 ## Seguranca da ponte
 
-O pacote nao inclui `ps3ai.cfg`, a chave OpenRouter nem o token da ponte. O arquivo de configuracao deve ser criado localmente no console, em:
+O conteúdo do arquivo e fornecido ao workflow pelo GitHub Actions Secret `PS3AI_CFG_CONTENT`; ele nao fica gravado no codigo-fonte do repositorio. Como o token e empacotado dentro do PKG, qualquer pessoa que obtenha o pacote pode extraí-lo. Distribua o PKG apenas a quem deve ter acesso à ponte e troque o token se houver suspeita de exposição.
 
-`/dev_hdd0/game/PS3AI0001/USRDIR/ps3ai.cfg`
-
-Ele deve conter somente o token local da ponte, em uma linha. Nunca envie esse valor para o GitHub ou para mensagens.
+A chave OpenRouter continua somente na ponte Android; ela nao deve ser colocada no PKG.
 
 ## Instalacao
 
@@ -26,6 +23,5 @@ Ele deve conter somente o token local da ponte, em uma linha. Nunca envie esse v
 2. Conecte o USB ao PS3 com HEN habilitado.
 3. Na coluna Jogo, abra Gerenciador de pacotes > Instalar arquivos PKG > Diretorio padrao.
 4. Selecione PS3-AI e aguarde a instalacao.
-5. Para a comunicacao com a IA, mantenha o servidor Termux ativo no celular e configure o arquivo local `ps3ai.cfg`.
 
-A primeira geracao do PKG deve ser validada pelo GitHub Actions antes de qualquer teste no console. A compilacao verde, sozinha, nao comprova que o aplicativo ja foi executado no hardware.
+A compilacao verde confirma a montagem e as verificacoes automatizadas do PKG, mas o teste final de inicializacao e comunicacao ainda deve ser feito no console.
