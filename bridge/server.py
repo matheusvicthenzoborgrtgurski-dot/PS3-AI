@@ -13,7 +13,6 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 
-from plugins.manager import list_plugins, plugin_enabled, set_plugin_enabled
 
 HOST = os.environ.get("PS3AI_BRIDGE_HOST", "0.0.0.0")
 PORT = int(os.environ.get("PS3AI_BRIDGE_PORT", "8765"))
