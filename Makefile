@@ -29,7 +29,9 @@ OFILES := \
 
 CFLAGS  = -O2 -g -Wall -Wextra -std=gnu99 -mcpu=cell $(MACHDEP) $(LIBPSL1GHT_INC) -I$(PS3DEV)/portlibs/ppu/include -Iinclude
 LDFLAGS = $(MACHDEP) $(LIBPSL1GHT_LIB) -L$(PS3DEV)/portlibs/ppu/lib -Wl,-Map,$(TARGET).map
-LIBS := -lnet -lgcm_sys -lrsx -lsysutil -lio -lsysmodule -lrt -llv2 -lm
+PKGFILES := assets
+
+LIBS := -laudio -lnet -lgcm_sys -lrsx -lsysutil -lio -lsysmodule -lrt -llv2 -lm
 
 include $(PSL1GHT)/ppu_rules
 export LD := $(CC)
