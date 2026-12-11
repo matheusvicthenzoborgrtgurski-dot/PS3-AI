@@ -15,8 +15,8 @@
 #define OUT_CAPACITY 4096
 
 static const char *g_track_paths[TRACK_COUNT] = {
-    "/dev_hdd0/game/PS3AI0001/assets/music/AudioCleaner_Download_dvd.mp3",
-    "/dev_hdd0/game/PS3AI0001/assets/music/AudioCleaner_Download_манго нектар.mp3"
+    "/dev_hdd0/game/PS3AI0001/music/AudioCleaner_Download_dvd.mp3",
+    "/dev_hdd0/game/PS3AI0001/music/AudioCleaner_Download_манго нектар.mp3"
 };
 
 typedef struct {
