@@ -10,8 +10,6 @@ permissions:
   contents: read
 
 env:
-  # Same pinned PS3DEV/PSL1GHT release used by the known-good
-  # PS3-CHATGPT-HOMEBREW build.
   PS3DEV_TAG: nightly-2026-11-16
   PS3DEV_ASSET: ps3dev-linux-X64.tar.gz
   PS3DEV_SHA256: 1d4a518cd0afc05dd75246d71ca016d8f8aa918ba3ec452ba92b865137afe054
@@ -23,6 +21,26 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate Android bridge Python syntax
+        run: python3 -m py_compile bridge/server.py bridge/plugins/manager.py
+
+      - name: Prepare private bridge config for package
+        env:
+          PS3AI_CFG_CONTENT: ${{ secrets.PS3AI_CFG_CONTENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PS3AI_CFG_CONTENT:-}" ]; then
+            echo "::error::Configure the PS3AI_CFG_CONTENT repository secret before building the installable PKG."
+            exit 1
+          fi
+          umask 077
+          mkdir -p build/package-files/USRDIR
+          if [ -d assets ]; then
+            cp -a assets/. build/package-files/
+          fi
+          printf '%s\n' "$PS3AI_CFG_CONTENT" > build/package-files/USRDIR/PS3-AI.CFG
+          test -s build/package-files/USRDIR/PS3-AI.CFG
 
       - name: Install host dependencies
         run: |
@@ -63,8 +81,11 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist
-          "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg
-          "$PS3DEV/bin/pkg" -l dist/PS3-AI.pkg | head -n 12
+          # This pkg utility lists raw PKGs, but reports Unsupported Type for finalized NPDRM PKGs.
+          # Inspect the raw package for file paths; validate the finalized package header below.
+          "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg > dist/debug-package-list.txt
+          grep -F 'USRDIR/EBOOT.BIN' dist/debug-package-list.txt
+          grep -F 'USRDIR/PS3-AI.CFG' dist/debug-package-list.txt
           cat dist/SHA256SUMS.txt
 
       - name: Assert package headers

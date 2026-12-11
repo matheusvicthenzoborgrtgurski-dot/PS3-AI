@@ -3,9 +3,12 @@
 import json
 import os
 import html
+import ipaddress
 import xml.etree.ElementTree as ET
 import re
 import sys
+import time
+import unicodedata
 from datetime import datetime
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -56,6 +59,12 @@ SEARCH_HINTS = (
 
 KNOWLEDGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge.json")
 KNOWLEDGE_MAX_ITEMS = 300
+
+# DHCP-safe discovery: the authenticated PS3 connection registers its source IP.
+PS3_CLIENT_IP = None
+WEBMAN_TIMEOUT = 4
+PENDING_PS3_COMMANDS = {}
+PS3_COMMAND_CONFIRM_TIMEOUT = 90
 
 
 class BrewologyParser(HTMLParser):
@@ -437,6 +446,212 @@ def send_json(handler, status, payload):
     handler.wfile.write(raw)
 
 
+def _is_private_client_ip(value):
+    try:
+        address = ipaddress.ip_address(value)
+        return address.version == 4 and address.is_private and not address.is_loopback
+    except ValueError:
+        return False
+
+def _provider_error_summary(exc):
+    """Return a short provider diagnostic without exposing request headers or secrets."""
+    try:
+        raw = exc.read(1800).decode("utf-8", "replace")
+        data = json.loads(raw)
+        error = data.get("error", data) if isinstance(data, dict) else {}
+        if isinstance(error, dict):
+            message = error.get("message") or error.get("code") or "sem mensagem"
+        else:
+            message = str(error)
+        message = re.sub(r"[\\r\\n\\t]+", " ", str(message))
+        return message[:350]
+    except (ValueError, TypeError, AttributeError, OSError):
+        return "resposta de erro sem detalhes JSON"
+
+
+def _urlopen_with_retry(request_factory, timeout, attempts=3, label="servico"):
+    """Retry transient network/provider failures without repeating the user's command."""
+    retryable_statuses = (408, 425, 429, 500, 502, 503, 504)
+    last_error = None
+    for attempt in range(attempts):
+        try:
+            with urlopen(request_factory(), timeout=timeout) as response:
+                return response.read()
+        except HTTPError as exc:
+            last_error = exc
+            if exc.code not in retryable_statuses:
+                raise
+        except (URLError, TimeoutError, OSError) as exc:
+            last_error = exc
+        if attempt + 1 < attempts:
+            delay = attempt + 1
+            sys.stderr.write("[PS3AI] %s falhou (%s); nova tentativa %d/%d em %ds.\\n" %
+                             (label, type(last_error).__name__, attempt + 2, attempts, delay))
+            time.sleep(delay)
+    raise last_error
+
+
+def _webman_status_text():
+    if not PS3_CLIENT_IP:
+        return None
+    def make_request():
+        return Request('http://' + PS3_CLIENT_IP + '/cpursx.ps3',
+                       headers={'User-Agent': 'PS3AI-Bridge/1.0'})
+    raw = _urlopen_with_retry(make_request, WEBMAN_TIMEOUT, attempts=2,
+                              label="webMAN").decode('utf-8', 'replace')
+    text = _clean_text(raw)
+    return text[:5000] if text else None
+
+
+def _normalize_command_text(value):
+    value = unicodedata.normalize("NFKD", (value or "").lower())
+    value = "".join(ch for ch in value if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _webman_command(path):
+    """Send one non-retried state-changing request; never duplicate power actions."""
+    if not PS3_CLIENT_IP:
+        raise RuntimeError("ps3_not_registered")
+    if path not in ("/restart.ps3", "/shutdown.ps3"):
+        raise ValueError("unsupported_command")
+    request = Request(
+        "http://" + PS3_CLIENT_IP + path,
+        headers={"User-Agent": "PS3AI-Bridge/1.0"},
+        method="GET"
+    )
+    with urlopen(request, timeout=3) as response:
+        status = response.getcode()
+        response.read(512)
+        if status < 200 or status >= 300:
+            raise RuntimeError("webman_http_" + str(status))
+        return status
+
+
+def _handle_local_ps3_command(handler, question):
+    """Handle the four supported PS3 functions without asking the language model."""
+    global PENDING_PS3_COMMANDS
+    now = time.time()
+    client_ip = handler.client_address[0]
+    text = _normalize_command_text(question)
+
+    for ip, pending in list(PENDING_PS3_COMMANDS.items()):
+        if now - pending.get("created", 0) > PS3_COMMAND_CONFIRM_TIMEOUT:
+            PENDING_PS3_COMMANDS.pop(ip, None)
+
+    pending = PENDING_PS3_COMMANDS.get(client_ip)
+    if pending:
+        if any(term in text for term in ("nao", "cancelar", "cancela", "desistir")):
+            PENDING_PS3_COMMANDS.pop(client_ip, None)
+            send_json(handler, 200, {
+                "ok": True, "reply": "Operacao cancelada. Nenhum comando foi enviado ao PS3.",
+                "local_command": True
+            })
+            return True
+        confirms = any(term in text for term in (
+            "sim", "confirmo", "confirmar", "autorizo", "pode"
+        ))
+        if confirms:
+            PENDING_PS3_COMMANDS.pop(client_ip, None)
+            endpoint = "/restart.ps3" if pending["action"] == "restart" else "/shutdown.ps3"
+            label = "reinicializacao" if pending["action"] == "restart" else "desligamento"
+            try:
+                status = _webman_command(endpoint)
+                reply = (
+                    "O webMAN MOD aceitou a solicitacao de " + label +
+                    " (HTTP " + str(status) + "). O PS3 deve iniciar a operacao agora. "
+                    "A ponte nao consegue verificar o termino fisico da operacao."
+                )
+            except HTTPError as exc:
+                reply = (
+                    "O webMAN recusou a solicitacao de " + label +
+                    " (HTTP " + str(exc.code) + "). Verifique a configuracao/permissao do webMAN. "
+                    "Nenhuma confirmacao de execucao foi recebida."
+                )
+            except (URLError, TimeoutError, OSError, RuntimeError) as exc:
+                reply = (
+                    "Nao foi possivel confirmar a resposta do webMAN para " + label +
+                    ". Como a conexao pode cair durante a operacao, confira o estado do PS3 "
+                    "antes de tentar novamente. Detalhe: " + type(exc).__name__ + "."
+                )
+            send_json(handler, 200, {"ok": True, "reply": reply, "local_command": True})
+            return True
+        PENDING_PS3_COMMANDS.pop(client_ip, None)
+
+    if text.startswith(("nao ", "nao quero", "nao precisa")):
+        return False
+
+    if any(term in text for term in ("reiniciar", "reinicie", "reinicializar", "restart")):
+        if any(term in text for term in ("como ", "o que e", "o que significa", "explica", "sobre")):
+            return False
+        PENDING_PS3_COMMANDS[client_ip] = {"action": "restart", "created": now}
+        send_json(handler, 200, {
+            "ok": True,
+            "reply": "Voce pediu para reiniciar o PS3. Para confirmar, responda SIM. "
+                     "Para cancelar, responda NAO. Nenhuma acao foi enviada ainda.",
+            "local_command": True
+        })
+        return True
+
+    if any(term in text for term in ("desligar", "desligue", "desligamento", "shutdown")):
+        if any(term in text for term in ("como ", "o que e", "o que significa", "explica", "sobre")):
+            return False
+        PENDING_PS3_COMMANDS[client_ip] = {"action": "shutdown", "created": now}
+        send_json(handler, 200, {
+            "ok": True,
+            "reply": "Voce pediu para desligar o PS3. Para confirmar, responda SIM. "
+                     "Para cancelar, responda NAO. Nenhuma acao foi enviada ainda.",
+            "local_command": True
+        })
+        return True
+
+    asks_temperature = any(term in text for term in (
+        "temperatura", "temperaturas", "cpu", "rsx", "ventoinha", "fan"
+    ))
+    asks_system = any(term in text for term in (
+        "informacoes do sistema", "informacao do sistema", "status do ps3",
+        "estado do ps3", "dados do sistema", "informacoes do console",
+        "informacao do console"
+    ))
+    if asks_temperature or asks_system:
+        if not PS3_CLIENT_IP:
+            send_json(handler, 503, {
+                "ok": False, "error": "ps3_not_registered",
+                "reply": "O PS3 ainda nao foi detectado pela ponte. Abra o PS3-AI no console e tente novamente."
+            })
+            return True
+        try:
+            status_text = _webman_status_text()
+        except (HTTPError, URLError, TimeoutError, OSError):
+            send_json(handler, 502, {
+                "ok": False, "error": "webman_unreachable",
+                "reply": "Nao consegui consultar o webMAN MOD. Verifique se ele esta ativo e tente novamente."
+            })
+            return True
+        if not status_text:
+            send_json(handler, 502, {
+                "ok": False, "error": "webman_empty_response",
+                "reply": "O webMAN MOD respondeu sem dados de sistema."
+            })
+            return True
+        heading = "Temperatura e monitoramento" if asks_temperature else "Informacoes do sistema"
+        send_json(handler, 200, {
+            "ok": True,
+            "reply": heading + " - dados recebidos diretamente do webMAN MOD:\n" + status_text,
+            "local_command": True
+        })
+        return True
+    return False
+
+
+def _asks_about_ps3_status(question):
+    value = (question or '').lower()
+    return any(term in value for term in (
+        'temperatura', 'temperatures', 'temperature', 'ventoinha', 'fan',
+        'webman', 'informacoes do sistema', 'informações do sistema',
+        'status do ps3', 'estado do ps3', 'cpu', 'rsx'
+    ))
+
 class BridgeHandler(BaseHTTPRequestHandler):
     server_version = "PS3AI-Bridge/0.2"
 
@@ -466,6 +681,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
         return not expected_token or self.headers.get("X-PS3AI-Token", "") == expected_token
 
     def do_GET(self):
+        if self.path == '/webman/status':
+            if not self._authorized():
+                send_json(self, 401, {'ok': False, 'error': 'unauthorized'})
+                return
+            if not PS3_CLIENT_IP:
+                send_json(self, 503, {'ok': False, 'error': 'ps3_not_registered'})
+                return
+            try:
+                status_text = _webman_status_text()
+            except (HTTPError, URLError, TimeoutError, OSError):
+                send_json(self, 502, {'ok': False, 'error': 'webman_unreachable'})
+                return
+            if not status_text:
+                send_json(self, 502, {'ok': False, 'error': 'webman_empty_response'})
+                return
+            send_json(self, 200, {'ok': True, 'ps3_ip': PS3_CLIENT_IP, 'status': status_text})
+            return
         if self.path == "/plugins":
             if not self._authorized():
                 send_json(self, 401, {"ok": False, "error": "unauthorized"})
@@ -501,6 +733,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self):
+        global PS3_CLIENT_IP
+        if self.path == '/register':
+            if not self._authorized():
+                send_json(self, 401, {'ok': False, 'error': 'unauthorized'})
+                return
+            source_ip = self.client_address[0]
+            if not _is_private_client_ip(source_ip):
+                send_json(self, 403, {'ok': False, 'error': 'private_lan_client_required'})
+                return
+            PS3_CLIENT_IP = source_ip
+            send_json(self, 200, {'ok': True, 'registered': True})
+            return
         if self.path == "/plugins/toggle":
             if not self._authorized():
                 send_json(self, 401, {"ok": False, "error": "unauthorized"})
@@ -532,9 +776,6 @@ class BridgeHandler(BaseHTTPRequestHandler):
             return
 
         api_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-        if not api_key:
-            send_json(self, 503, {"ok": False, "error": "bridge_not_configured"})
-            return
 
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -583,6 +824,11 @@ class BridgeHandler(BaseHTTPRequestHandler):
             "Nao use uma data antiga aprendida no treinamento."
         )
         question = safe_messages[-1]["content"]
+        if _handle_local_ps3_command(self, question):
+            return
+        if not api_key:
+            send_json(self, 503, {"ok": False, "error": "bridge_not_configured"})
+            return
         search_results = []
         stored_results = search_knowledge(question)
         search_error = False
@@ -640,6 +886,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
             context += "Estas fontes foram guardadas de consultas anteriores; use a data da consulta atual para validar se ainda são recentes.\n"
 
+        if _asks_about_ps3_status(question):
+            try:
+                webman_text = _webman_status_text()
+            except (HTTPError, URLError, TimeoutError, OSError):
+                webman_text = None
+            if webman_text:
+                context += (
+                    '\n\n[STATUS REAL DO PS3 - webMAN MOD, somente leitura]\n'
+                    + 'IP detectado automaticamente: ' + str(PS3_CLIENT_IP) + '\n'
+                    + webman_text + '\n'
+                    + 'Use estes dados para temperatura e ventoinha. Nao invente valores. '
+                    + 'Nao altere configuracoes nem execute comandos.'
+                )
+            else:
+                context += (
+                    '\n\n[STATUS DO PS3 INDISPONIVEL]\n'
+                    + 'webMAN nao respondeu ou o PS3 ainda nao foi detectado. '
+                    + 'Nao invente temperaturas ou dados do console.'
+                )
         safe_messages[0]["content"] = SYSTEM_PROMPT + context
 
         payload = json.dumps({
@@ -661,10 +926,26 @@ class BridgeHandler(BaseHTTPRequestHandler):
         )
 
         try:
-            with urlopen(request, timeout=60) as response:
-                result = json.loads(response.read().decode("utf-8"))
+            def make_provider_request():
+                return Request(
+                    API_URL,
+                    data=payload,
+                    headers={
+                        "Authorization": "Bearer " + api_key,
+                        "Content-Type": "application/json",
+                        "X-OpenRouter-Title": "PS3-AI"
+                    },
+                    method="POST"
+                )
+            provider_raw = _urlopen_with_retry(
+                make_provider_request, timeout=35, attempts=3,
+                label="OpenRouter"
+            )
+            result = json.loads(provider_raw.decode("utf-8"))
             choices = result.get("choices") or []
             if not choices:
+                sys.stderr.write("[PS3AI] OpenRouter respondeu sem choices; modelo=%s.\\n" %
+                                 str(result.get("model", MODEL))[:100])
                 send_json(self, 502, {"ok": False, "error": "empty_ai_response"})
                 return
             message = choices[0].get("message") or {}
@@ -674,6 +955,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     part.get("text", "") for part in reply if isinstance(part, dict)
                 )
             if not isinstance(reply, str) or not reply.strip():
+                sys.stderr.write("[PS3AI] OpenRouter retornou conteúdo vazio; modelo=%s.\\n" %
+                                 str(result.get("model", MODEL))[:100])
                 send_json(self, 502, {"ok": False, "error": "empty_ai_response"})
                 return
             send_json(self, 200, {
@@ -689,15 +972,21 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             for item in search_results]
             })
         except HTTPError as exc:
+            detail = _provider_error_summary(exc)
+            sys.stderr.write("[PS3AI] OpenRouter HTTP %d após retentativas: %s\\n" %
+                             (exc.code, detail))
             status = 429 if exc.code == 429 else 502
             send_json(self, status, {
                 "ok": False,
                 "error": "openrouter_rate_limit" if exc.code == 429 else "openrouter_request_failed",
                 "provider_status": exc.code
             })
-        except (URLError, TimeoutError):
+        except (URLError, TimeoutError, OSError):
+            sys.stderr.write("[PS3AI] OpenRouter indisponivel mesmo apos retentativas.\\n")
             send_json(self, 502, {"ok": False, "error": "openrouter_unreachable"})
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError) as exc:
+            sys.stderr.write("[PS3AI] Resposta inválida do OpenRouter: %s\\n" %
+                             type(exc).__name__)
             send_json(self, 502, {"ok": False, "error": "invalid_provider_response"})
 
 

@@ -286,6 +286,60 @@ static u32 wrap_message(const char *text, char lines[16][96], u32 max_chars)
     }
     return count ? count : 1;
 }
+static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
+                                   s32 margin, s32 header_h, s32 composer_h)
+{
+    static const char *titles[4] = {
+        "TEMPERATURA", "SISTEMA", "REINICIAR", "DESLIGAR"
+    };
+    static const char *descriptions[4] = {
+        "Consultar CPU e RSX", "Informacoes do console",
+        "Com confirmacao", "Com confirmacao"
+    };
+    const u32 panel2 = rgb(23, 34, 62);
+    const u32 aqua = rgb(65, 211, 190);
+    const u32 purple = rgb(116, 82, 202);
+    const u32 white = rgb(235, 243, 252);
+    const u32 muted = rgb(137, 158, 185);
+    s32 gap = 8 * scale;
+    s32 start_y = header_h + 12 * scale;
+    s32 content_w = (s32)g_width - margin * 2;
+    s32 available_h = (s32)g_height - composer_h - margin -
+                      start_y - gap;
+    s32 card_h = available_h / 2;
+    s32 max_card_h = 76 * scale;
+    s32 i;
+
+    if (card_h > max_card_h) card_h = max_card_h;
+    if (card_h < 42 * scale) card_h = 42 * scale;
+
+    draw_text(fb, margin, header_h + 2 * scale,
+              "ATALHOS WEBMAN MOD - CLIQUE PARA PREPARAR UMA MENSAGEM",
+              aqua, scale);
+
+    for (i = 0; i < 4; ++i) {
+        s32 col = i % 2;
+        s32 row = i / 2;
+        /* Calculate each column from shared grid boundaries. This distributes
+         * leftover pixels evenly and keeps every card edge aligned. */
+        s32 x = margin + (col * (content_w + gap)) / 2;
+        s32 right = margin + ((col + 1) * (content_w + gap)) / 2 - gap;
+        s32 card_w = right - x;
+        s32 y = start_y + row * (card_h + gap);
+        fill_rect(fb, x, y, card_w, card_h,
+                  (i >= 2) ? purple : aqua);
+        fill_rect(fb, x + 2 * scale, y + 2 * scale,
+                  card_w - 4 * scale, card_h - 4 * scale, panel2);
+        fill_rect(fb, x + 2 * scale, y + 2 * scale,
+                  4 * scale, card_h - 4 * scale,
+                  (i >= 2) ? rgb(235, 178, 95) : aqua);
+        draw_text(fb, x + 14 * scale, y + 16 * scale,
+                  titles[i], white, scale);
+        draw_text(fb, x + 14 * scale, y + 38 * scale,
+                  descriptions[i], muted, scale);
+    }
+}
+
 static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char *status)
 {
     u32 count;
@@ -294,8 +348,13 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     s32 header_h = 64 * scale;
     s32 composer_h = 82 * scale;
     s32 line_h = 12 * scale;
+    s32 card_gap = 8 * scale;
+    s32 card_start_y = header_h + 12 * scale;
+    s32 card_available_h = (s32)g_height - composer_h - margin -
+                           card_start_y - card_gap;
+    s32 card_h = card_available_h / 2;
+    s32 suggestions_bottom;
     s32 y;
-    s32 plugin_x = (s32)g_width - margin - 150 * scale;
     const u32 bg = rgb(7, 11, 27);
     const u32 panel = rgb(16, 24, 47);
     const u32 panel2 = rgb(23, 34, 62);
@@ -304,6 +363,10 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     const u32 white = rgb(235, 243, 252);
     const u32 muted = rgb(137, 158, 185);
 
+    if (card_h > 76 * scale) card_h = 76 * scale;
+    if (card_h < 42 * scale) card_h = 42 * scale;
+    suggestions_bottom = card_start_y + 2 * card_h + card_gap + 8 * scale;
+
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
     fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
@@ -311,12 +374,6 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     draw_text(fb, margin + 16 * scale, 17 * scale, "PS3 AI", white, scale);
     draw_text(fb, margin + 16 * scale, 37 * scale, "ASSISTENTE INTELIGENTE", muted, scale);
 
-    /* Visible mouse target: same position and bounds used by main.c. */
-    fill_rect(fb, plugin_x, 11 * scale, 150 * scale, 42 * scale, purple);
-    fill_rect(fb, plugin_x, 11 * scale, 4 * scale, 42 * scale, aqua);
-    draw_text(fb, plugin_x + 18 * scale, 28 * scale, "PLUGINS", white, scale);
-
-    /* Main conversation surface with a separate fixed composer. */
     fill_rect(fb, margin, header_h + 12 * scale,
               (s32)g_width - margin * 2,
               (s32)g_height - header_h - composer_h - margin - 12 * scale,
@@ -325,25 +382,16 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
               (s32)g_height - header_h - composer_h - margin - 12 * scale,
               purple);
 
+    /* Keep the seven shortcuts visible while the conversation grows. */
+    draw_suggestion_cards(fb, scale, margin, header_h, composer_h);
+
     count = chat ? chat_visible_count(chat) : 0;
     y = (s32)g_height - composer_h - 12 * scale;
-    if (!count) {
-        s32 welcome_y = header_h + 58 * scale;
-        fill_rect(fb, margin * 2, welcome_y - 14 * scale,
-                  (s32)g_width - margin * 4, 112 * scale, panel2);
-        fill_rect(fb, margin * 2, welcome_y - 14 * scale,
-                  4 * scale, 112 * scale, aqua);
-        draw_text(fb, margin * 2 + 18 * scale, welcome_y,
-                  "OLA! EU SOU A PS3 AI.", aqua, scale);
-        draw_text(fb, margin * 2 + 18 * scale, welcome_y + 28 * scale,
-                  "SUA CONVERSA APARECERA AQUI.", white, scale);
-        draw_text(fb, margin * 2 + 18 * scale, welcome_y + 52 * scale,
-                  "DIGITE UMA MENSAGEM PARA COMECAR.", muted, scale);
-    } else {
+    if (count) {
         u32 row;
         u32 max_chars = (u32)(((s32)g_width - margin * 4 - 28 * scale) /
                               (6 * scale));
-        s32 top_limit = header_h + 22 * scale;
+        s32 top_limit = suggestions_bottom;
         for (row = count; row > 0; --row) {
             const ps3ai_chat_message *msg = chat_visible_message(chat, row - 1);
             char lines[16][96];
@@ -388,7 +436,6 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     fill_rect(fb, 0, (s32)g_height - composer_h,
               (s32)g_width, 2 * scale, aqua);
 
-    /* Input field and send button have separate, obvious hit areas. */
     fill_rect(fb, margin, (s32)g_height - composer_h + 12 * scale,
               (s32)g_width - margin * 2 - 112 * scale,
               48 * scale, panel2);
@@ -421,198 +468,6 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
               status ? status : "X: ENVIAR   O: SAIR   CIMA/BAIXO: HISTORICO",
               muted, scale);
 }
-
-
-static void draw_plugins_frame(frame_buffer *fb, int selected,
-                               const int enabled[3], const char *status)
-{
-    s32 scale = g_width >= 1200 ? 2 : 1;
-    s32 margin = 28 * scale;
-    s32 header_h = 64 * scale;
-    s32 start_y = 88 * scale;
-    s32 card_h = 76 * scale;
-    s32 gap = 10 * scale;
-    s32 i, y;
-    const u32 bg = rgb(7, 11, 27);
-    const u32 panel = rgb(16, 24, 47);
-    const u32 panel2 = rgb(23, 34, 62);
-    const u32 aqua = rgb(65, 211, 190);
-    const u32 purple = rgb(116, 82, 202);
-    const u32 white = rgb(235, 243, 252);
-    const u32 muted = rgb(137, 158, 185);
-
-    fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
-    fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
-    fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
-    draw_text(fb, margin + 100 * scale, 22 * scale, "PS3 AI / PLUGINS", white, scale);
-
-    fill_rect(fb, margin, 12 * scale, 84 * scale, 38 * scale, purple);
-    draw_text(fb, margin + 18 * scale, 27 * scale, "CHAT", white, scale);
-    fill_rect(fb, (s32)g_width - margin - 112 * scale, 12 * scale,
-              112 * scale, 38 * scale, panel2);
-    draw_text(fb, (s32)g_width - margin - 94 * scale, 27 * scale,
-              "PLUGINS", aqua, scale);
-
-    for (i = 0; i < 4; ++i) {
-        const char *name, *desc, *state;
-        int active = i < 3 ? enabled[i] : 0;
-        u32 edge = (i == selected) ? aqua : panel2;
-        y = start_y + i * (card_h + gap);
-
-        fill_rect(fb, margin, y, (s32)g_width - margin * 2, card_h, edge);
-        fill_rect(fb, margin + 3 * scale, y + 3 * scale,
-                  (s32)g_width - margin * 2 - 6 * scale,
-                  card_h - 6 * scale, panel);
-        fill_rect(fb, margin + 3 * scale, y + 3 * scale,
-                  4 * scale, card_h - 6 * scale, i == selected ? aqua : purple);
-
-        if (i == 0) {
-            name = "PESQUISA NA WEB";
-            desc = "DUCKDUCKGO / BING / GOOGLE NEWS";
-            state = active ? "ATIVADO" : "DESATIVADO";
-        } else if (i == 1) {
-            name = "PESQUISA GITHUB";
-            desc = "REPOSITORIOS PUBLICOS";
-            state = active ? "ATIVADO" : "DESATIVADO";
-        } else if (i == 2) {
-            name = "BREWOLOGY";
-            desc = "CATALOGO DE HOMEBREWS PS3";
-            state = active ? "ATIVADO" : "DESATIVADO";
-        } else {
-            name = "YOUTUBE MUSIC";
-            desc = "BIBLIOTECA LOCAL - 57 FAIXAS / 7 PLAYLISTS";
-            state = "ABRIR";
-        }
-
-        draw_text(fb, margin + 20 * scale, y + 18 * scale, name, white, scale);
-        draw_text(fb, margin + 20 * scale, y + 48 * scale, desc, muted, scale);
-
-        if (i < 3) {
-            s32 bx = (s32)g_width - margin - 116 * scale;
-            s32 by = y + 18 * scale;
-            fill_rect(fb, bx, by, 96 * scale, 42 * scale,
-                      active ? rgb(25, 126, 112) : purple);
-            fill_rect(fb, bx, by, 4 * scale, 42 * scale, aqua);
-            draw_text(fb, bx + 12 * scale, by + 17 * scale,
-                      active ? "LIGADO" : "DESLIGADO", white, scale);
-        } else {
-            draw_text(fb, (s32)g_width - margin - 132 * scale,
-                      y + 32 * scale, state, rgb(235, 178, 95), scale);
-        }
-    }
-
-    draw_text(fb, margin, (s32)g_height - 24 * scale,
-              status ? status : "X: ATIVAR / DESATIVAR   O: VOLTAR",
-              muted, scale);
-}
-
-static void draw_music_frame(frame_buffer *fb, int selected,
-                              const ps3ai_music_track *tracks,
-                              size_t track_count, const char *status)
-{
-    s32 scale = g_width >= 1600 ? 2 : 1;
-    s32 margin = 28 * scale;
-    s32 header_h = 64 * scale;
-    s32 start_y = 82 * scale;
-    s32 row_h = 48 * scale;
-    s32 footer_h = 34 * scale;
-    s32 visible, first, i, y;
-    char detail[64];
-    const u32 bg = rgb(7, 11, 27);
-    const u32 panel = rgb(16, 24, 47);
-    const u32 panel2 = rgb(23, 34, 62);
-    const u32 aqua = rgb(65, 211, 190);
-    const u32 purple = rgb(116, 82, 202);
-    const u32 white = rgb(235, 243, 252);
-    const u32 muted = rgb(137, 158, 185);
-
-    fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
-    fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
-    fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
-    draw_text(fb, margin, 22 * scale, "PS3 AI / YOUTUBE MUSIC", white, scale);
-    fill_rect(fb, (s32)g_width - margin - 104 * scale, 12 * scale,
-              104 * scale, 38 * scale, panel2);
-    draw_text(fb, (s32)g_width - margin - 86 * scale, 27 * scale,
-              "VOLTAR", aqua, scale);
-
-    visible = ((s32)g_height - start_y - footer_h) / row_h;
-    if (visible < 1) visible = 1;
-    first = selected - visible + 1;
-    if (first < 0) first = 0;
-    if ((size_t)first > track_count) first = 0;
-
-    for (i = 0; i < visible && (size_t)(first + i) < track_count; ++i) {
-        const ps3ai_music_track *track = &tracks[first + i];
-        s32 x = margin;
-        s32 w = (s32)g_width - margin * 2;
-        y = start_y + i * row_h;
-        fill_rect(fb, x, y, w, row_h - 5 * scale,
-                  (first + i) == selected ? aqua : panel2);
-        fill_rect(fb, x + 2 * scale, y + 2 * scale,
-                  w - 4 * scale, row_h - 9 * scale, panel);
-        fill_rect(fb, x + 3 * scale, y + 3 * scale,
-                  3 * scale, row_h - 11 * scale,
-                  (first + i) == selected ? aqua : purple);
-        draw_text(fb, x + 18 * scale, y + 8 * scale,
-                  track->title, white, scale);
-        draw_text(fb, x + 18 * scale, y + 27 * scale,
-                  track->artist, muted, scale);
-        if (track->kind[0] == 'P')
-            snprintf(detail, sizeof(detail), "PLAYLIST");
-        else
-            snprintf(detail, sizeof(detail), "%02d:%02d",
-                     track->duration_seconds / 60,
-                     track->duration_seconds % 60);
-        draw_text(fb, x + w - 54 * scale, y + 17 * scale,
-                  detail, aqua, scale);
-    }
-
-    snprintf(detail, sizeof(detail), "ITENS IMPORTADOS: %lu",
-             (unsigned long)track_count);
-    draw_text(fb, margin, (s32)g_height - 23 * scale, detail, aqua, scale);
-    draw_text(fb, margin + 190 * scale, (s32)g_height - 23 * scale,
-              status ? status : "SELECIONE UMA FAIXA  |  O: VOLTAR",
-              muted, scale);
-}
-
-void rsx_renderer_draw_music_library(int selected,
-                                     const ps3ai_music_track *tracks,
-                                     size_t track_count, const char *status)
-{
-    frame_buffer *fb;
-    u32 id;
-    if (!g_ready || !tracks) return;
-    id = g_next_buffer;
-    fb = &g_buffers[id];
-    draw_music_frame(fb, selected, tracks, track_count, status);
-    g_cursor_saved_valid[id] = 0;
-    draw_cursor_on(fb, id);
-    if (gcmSetFlip(g_context, (s32)id) == 0) {
-        rsxFlushBuffer(g_context);
-        gcmSetWaitFlip(g_context);
-        g_next_buffer = (id + 1) % RSX_BUFFER_COUNT;
-    }
-}
-
-void rsx_renderer_draw_plugins(int selected, const int enabled[3],
-                               const char *status)
-{
-    frame_buffer *fb;
-    u32 id;
-    static const int defaults[3] = {1, 1, 1};
-    if (!g_ready) return;
-    id = g_next_buffer;
-    fb = &g_buffers[id];
-    draw_plugins_frame(fb, selected, enabled ? enabled : defaults, status);
-    g_cursor_saved_valid[id] = 0;
-    draw_cursor_on(fb, id);
-    if (gcmSetFlip(g_context, (s32)id) == 0) {
-        rsxFlushBuffer(g_context);
-        gcmSetWaitFlip(g_context);
-        g_next_buffer = (id + 1) % RSX_BUFFER_COUNT;
-    }
-}
-
 int rsx_renderer_init(void)
 {
     videoState state;

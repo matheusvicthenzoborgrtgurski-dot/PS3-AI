@@ -4,6 +4,49 @@
 #include <string.h>
 
 static int g_keyboard_ready;
+static u16 g_pending_dead_key;
+
+static int keyboard_append_codepoint(ps3ai_chat *chat, u32 cp);
+
+static u32 keyboard_compose_dead_key(u16 accent, u32 cp)
+{
+    static const struct { u16 accent; char base; u16 lower; u16 upper; } map[] = {
+        { 0x00B4, 'a', 0x00E1, 0x00C1 }, { 0x00B4, 'e', 0x00E9, 0x00C9 },
+        { 0x00B4, 'i', 0x00ED, 0x00CD }, { 0x00B4, 'o', 0x00F3, 0x00D3 },
+        { 0x00B4, 'u', 0x00FA, 0x00DA },
+        { '^', 'a', 0x00E2, 0x00C2 }, { '^', 'e', 0x00EA, 0x00CA },
+        { '^', 'o', 0x00F4, 0x00D4 },
+        { '~', 'a', 0x00E3, 0x00C3 }, { '~', 'o', 0x00F5, 0x00D5 },
+        { '`', 'a', 0x00E0, 0x00C0 },
+    };
+    u32 i;
+    for (i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
+        if (map[i].accent == accent &&
+            (cp == (u32)map[i].base || cp == (u32)(map[i].base - 32)))
+            return cp == (u32)map[i].base ? map[i].lower : map[i].upper;
+    }
+    return 0;
+}
+
+static int keyboard_append_typed_codepoint(ps3ai_chat *chat, u32 cp)
+{
+    u32 composed;
+    if (!chat) return 0;
+    if (g_pending_dead_key) {
+        composed = keyboard_compose_dead_key(g_pending_dead_key, cp);
+        if (composed) {
+            g_pending_dead_key = 0;
+            return keyboard_append_codepoint(chat, composed);
+        }
+        (void)keyboard_append_codepoint(chat, g_pending_dead_key);
+        g_pending_dead_key = 0;
+    }
+    if (cp == 0x00B4 || cp == '^' || cp == '~' || cp == '`') {
+        g_pending_dead_key = (u16)cp;
+        return 1;
+    }
+    return keyboard_append_codepoint(chat, cp);
+}
 
 int keyboard_input_init(void)
 {
@@ -125,7 +168,7 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
                 } else if (value == 0x1b) {
                     if (back_requested) *back_requested = 1;
                 } else if (value >= 0x20 && value != 0x7f) {
-                    if (keyboard_append_codepoint(chat, value)) changed = 1;
+                    if (keyboard_append_typed_codepoint(chat, value)) changed = 1;
                 }
             }
         }
