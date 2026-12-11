@@ -506,7 +506,7 @@ def _webman_status_text():
 def _normalize_command_text(value):
     value = unicodedata.normalize("NFKD", (value or "").lower())
     value = "".join(ch for ch in value if not unicodedata.combining(ch))
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _webman_command(path):
@@ -637,7 +637,7 @@ def _handle_local_ps3_command(handler, question):
         heading = "Temperatura e monitoramento" if asks_temperature else "Informacoes do sistema"
         send_json(handler, 200, {
             "ok": True,
-            "reply": heading + " - dados recebidos diretamente do webMAN MOD:\\n" + status_text,
+            "reply": heading + " - dados recebidos diretamente do webMAN MOD:\n" + status_text,
             "local_command": True
         })
         return True
