@@ -38,6 +38,7 @@ static sys_ppu_thread_t g_thread;
 static int g_thread_valid;
 static volatile int g_stop;
 static int g_audio_ready;
+static int g_port_open;
 
 static int load_track(int index)
 {
@@ -173,6 +174,7 @@ int audio_player_init(void)
     params.attrib = 0;
     params.level = 1.0f;
     if (audioPortOpen(&params, &g_port) != 0) goto fail;
+    g_port_open = 1;
     if (audioGetPortConfig(g_port, &g_config) != 0) goto fail;
     select_track(0);
     g_stop = 0;
@@ -197,9 +199,12 @@ void audio_player_shutdown(void)
         sysThreadJoin(g_thread, &result);
         g_thread_valid = 0;
     }
-    if (g_audio_ready) {
+    if (g_port_open) {
         audioPortStop(g_port);
         audioPortClose(g_port);
+        g_port_open = 0;
+    }
+    if (g_audio_ready) {
         audioQuit();
         g_audio_ready = 0;
     }
