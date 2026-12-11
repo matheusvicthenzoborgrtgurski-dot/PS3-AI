@@ -95,7 +95,7 @@ int main(void)
     int mouse_ready = 0;
     int previous_buttons = 0;
     char status[128] = "INICIANDO PS3 AI...";
-    char reply[PS3AI_CHAT_MESSAGE_SIZE];
+    char reply[PS3AI_CHAT_REPLY_SIZE];
 
     chat_init(&g_chat);
     memset(&g_mouse, 0, sizeof(g_mouse));
