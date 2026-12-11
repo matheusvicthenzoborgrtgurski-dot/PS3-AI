@@ -1,3 +1,4 @@
+#define MINIMP3_IMPLEMENTATION
 #define MINIMP3_ONLY_MP3
 #define MINIMP3_NO_SIMD
 #include "minimp3.h"
@@ -81,7 +82,7 @@ static int decode_output_frame(void)
     int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
     mp3dec_frame_info_t info;
     size_t remaining;
-    int samples, channels, i;
+    int samples, channels;
     double step;
 
     while (g_track_offset < g_tracks[g_track_index].size) {
