@@ -450,6 +450,22 @@ def _is_private_client_ip(value):
     except ValueError:
         return False
 
+def _provider_error_summary(exc):
+    """Return a short provider diagnostic without exposing request headers or secrets."""
+    try:
+        raw = exc.read(1800).decode("utf-8", "replace")
+        data = json.loads(raw)
+        error = data.get("error", data) if isinstance(data, dict) else {}
+        if isinstance(error, dict):
+            message = error.get("message") or error.get("code") or "sem mensagem"
+        else:
+            message = str(error)
+        message = re.sub(r"[\\r\\n\\t]+", " ", str(message))
+        return message[:350]
+    except (ValueError, TypeError, AttributeError, OSError):
+        return "resposta de erro sem detalhes JSON"
+
+
 def _urlopen_with_retry(request_factory, timeout, attempts=3, label="servico"):
     """Retry transient network/provider failures without repeating the user's command."""
     retryable_statuses = (408, 425, 429, 500, 502, 503, 504)
@@ -781,6 +797,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
             result = json.loads(provider_raw.decode("utf-8"))
             choices = result.get("choices") or []
             if not choices:
+                sys.stderr.write("[PS3AI] OpenRouter respondeu sem choices; modelo=%s.\\n" %
+                                 str(result.get("model", MODEL))[:100])
                 send_json(self, 502, {"ok": False, "error": "empty_ai_response"})
                 return
             message = choices[0].get("message") or {}
@@ -790,6 +808,8 @@ class BridgeHandler(BaseHTTPRequestHandler):
                     part.get("text", "") for part in reply if isinstance(part, dict)
                 )
             if not isinstance(reply, str) or not reply.strip():
+                sys.stderr.write("[PS3AI] OpenRouter retornou conteúdo vazio; modelo=%s.\\n" %
+                                 str(result.get("model", MODEL))[:100])
                 send_json(self, 502, {"ok": False, "error": "empty_ai_response"})
                 return
             send_json(self, 200, {
@@ -805,7 +825,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
                             for item in search_results]
             })
         except HTTPError as exc:
-            sys.stderr.write("[PS3AI] OpenRouter terminou com HTTP %d após retentativas.\\n" % exc.code)
+            detail = _provider_error_summary(exc)
+            sys.stderr.write("[PS3AI] OpenRouter HTTP %d após retentativas: %s\\n" %
+                             (exc.code, detail))
             status = 429 if exc.code == 429 else 502
             send_json(self, status, {
                 "ok": False,
@@ -815,7 +837,9 @@ class BridgeHandler(BaseHTTPRequestHandler):
         except (URLError, TimeoutError, OSError):
             sys.stderr.write("[PS3AI] OpenRouter indisponivel mesmo apos retentativas.\\n")
             send_json(self, 502, {"ok": False, "error": "openrouter_unreachable"})
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError) as exc:
+            sys.stderr.write("[PS3AI] Resposta inválida do OpenRouter: %s\\n" %
+                             type(exc).__name__)
             send_json(self, 502, {"ok": False, "error": "invalid_provider_response"})
 
 
