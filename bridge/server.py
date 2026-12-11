@@ -3,6 +3,7 @@
 import json
 import os
 import html
+import ipaddress
 import xml.etree.ElementTree as ET
 import re
 import sys
@@ -56,6 +57,10 @@ SEARCH_HINTS = (
 
 KNOWLEDGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge.json")
 KNOWLEDGE_MAX_ITEMS = 300
+
+# DHCP-safe discovery: the authenticated PS3 connection registers its source IP.
+PS3_CLIENT_IP = None
+WEBMAN_TIMEOUT = 4
 
 
 class BrewologyParser(HTMLParser):
@@ -437,6 +442,31 @@ def send_json(handler, status, payload):
     handler.wfile.write(raw)
 
 
+def _is_private_client_ip(value):
+    try:
+        address = ipaddress.ip_address(value)
+        return address.version == 4 and address.is_private and not address.is_loopback
+    except ValueError:
+        return False
+
+def _webman_status_text():
+    if not PS3_CLIENT_IP:
+        return None
+    request = Request('http://' + PS3_CLIENT_IP + '/cpursx.ps3',
+                      headers={'User-Agent': 'PS3AI-Bridge/1.0'})
+    with urlopen(request, timeout=WEBMAN_TIMEOUT) as response:
+        raw = response.read(12000).decode('utf-8', 'replace')
+    text = _clean_text(raw)
+    return text[:5000] if text else None
+
+def _asks_about_ps3_status(question):
+    value = (question or '').lower()
+    return any(term in value for term in (
+        'temperatura', 'temperatures', 'temperature', 'ventoinha', 'fan',
+        'webman', 'informacoes do sistema', 'informações do sistema',
+        'status do ps3', 'estado do ps3', 'cpu', 'rsx'
+    ))
+
 class BridgeHandler(BaseHTTPRequestHandler):
     server_version = "PS3AI-Bridge/0.2"
 
@@ -466,6 +496,23 @@ class BridgeHandler(BaseHTTPRequestHandler):
         return not expected_token or self.headers.get("X-PS3AI-Token", "") == expected_token
 
     def do_GET(self):
+        if self.path == '/webman/status':
+            if not self._authorized():
+                send_json(self, 401, {'ok': False, 'error': 'unauthorized'})
+                return
+            if not PS3_CLIENT_IP:
+                send_json(self, 503, {'ok': False, 'error': 'ps3_not_registered'})
+                return
+            try:
+                status_text = _webman_status_text()
+            except (HTTPError, URLError, TimeoutError, OSError):
+                send_json(self, 502, {'ok': False, 'error': 'webman_unreachable'})
+                return
+            if not status_text:
+                send_json(self, 502, {'ok': False, 'error': 'webman_empty_response'})
+                return
+            send_json(self, 200, {'ok': True, 'ps3_ip': PS3_CLIENT_IP, 'status': status_text})
+            return
         if self.path == "/plugins":
             if not self._authorized():
                 send_json(self, 401, {"ok": False, "error": "unauthorized"})
@@ -501,6 +548,18 @@ class BridgeHandler(BaseHTTPRequestHandler):
         })
 
     def do_POST(self):
+        global PS3_CLIENT_IP
+        if self.path == '/register':
+            if not self._authorized():
+                send_json(self, 401, {'ok': False, 'error': 'unauthorized'})
+                return
+            source_ip = self.client_address[0]
+            if not _is_private_client_ip(source_ip):
+                send_json(self, 403, {'ok': False, 'error': 'private_lan_client_required'})
+                return
+            PS3_CLIENT_IP = source_ip
+            send_json(self, 200, {'ok': True, 'registered': True})
+            return
         if self.path == "/plugins/toggle":
             if not self._authorized():
                 send_json(self, 401, {"ok": False, "error": "unauthorized"})
@@ -640,6 +699,25 @@ class BridgeHandler(BaseHTTPRequestHandler):
                 )
             context += "Estas fontes foram guardadas de consultas anteriores; use a data da consulta atual para validar se ainda são recentes.\n"
 
+        if _asks_about_ps3_status(question):
+            try:
+                webman_text = _webman_status_text()
+            except (HTTPError, URLError, TimeoutError, OSError):
+                webman_text = None
+            if webman_text:
+                context += (
+                    '\n\n[STATUS REAL DO PS3 - webMAN MOD, somente leitura]\n'
+                    + 'IP detectado automaticamente: ' + str(PS3_CLIENT_IP) + '\n'
+                    + webman_text + '\n'
+                    + 'Use estes dados para temperatura e ventoinha. Nao invente valores. '
+                    + 'Nao altere configuracoes nem execute comandos.'
+                )
+            else:
+                context += (
+                    '\n\n[STATUS DO PS3 INDISPONIVEL]\n'
+                    + 'webMAN nao respondeu ou o PS3 ainda nao foi detectado. '
+                    + 'Nao invente temperaturas ou dados do console.'
+                )
         safe_messages[0]["content"] = SYSTEM_PROMPT + context
 
         payload = json.dumps({
