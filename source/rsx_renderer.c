@@ -304,7 +304,7 @@ static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
     const u32 muted = rgb(137, 158, 185);
     s32 gap = 8 * scale;
     s32 start_y = header_h + 12 * scale;
-    s32 card_w = ((s32)g_width - margin * 2 - gap * 2) / 3;
+    s32 content_w = (s32)g_width - margin * 2;
     s32 available_h = (s32)g_height - composer_h - margin -
                       start_y - gap * 2;
     s32 card_h = available_h / 3;
@@ -321,7 +321,11 @@ static void draw_suggestion_cards(frame_buffer *fb, s32 scale,
     for (i = 0; i < 7; ++i) {
         s32 col = i % 3;
         s32 row = i / 3;
-        s32 x = margin + col * (card_w + gap);
+        /* Calculate each column from shared grid boundaries. This distributes
+         * leftover pixels evenly and keeps every card edge aligned. */
+        s32 x = margin + (col * (content_w + gap)) / 3;
+        s32 right = margin + ((col + 1) * (content_w + gap)) / 3 - gap;
+        s32 card_w = right - x;
         s32 y = start_y + row * (card_h + gap);
         fill_rect(fb, x, y, card_w, card_h,
                   (i == 5 || i == 6) ? purple : aqua);
