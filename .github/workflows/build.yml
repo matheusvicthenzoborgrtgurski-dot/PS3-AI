@@ -22,6 +22,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate Android bridge Python syntax
+        run: python3 -m py_compile bridge/server.py bridge/plugins/manager.py
+
       - name: Prepare private bridge config for package
         env:
           PS3AI_CFG_CONTENT: ${{ secrets.PS3AI_CFG_CONTENT }}
