@@ -1,106 +1,52 @@
-# PS3-AI OpenRouter Bridge
+# PS3-AI Bridge (OpenRouter)
 
-A small Python HTTP bridge for the PS3 client. It uses only the Python standard
-library; no third-party packages are required.
+A bridge HTTP em Python executada no Android/Termux ou em um computador. O PS3 conversa somente com a bridge; a chave da API nunca vai para o PKG.
 
-## Configuration
+## Configuração
 
-Set these environment variables on the computer/phone that will run the bridge:
+Variáveis de ambiente no dispositivo que executa a bridge:
 
-- `OPENROUTER_API_KEY`: your OpenRouter key (keep it private).
-- `OPENROUTER_MODEL`: optional; defaults to `openrouter/free`.
-- `PS3AI_BRIDGE_TOKEN`: strongly recommended shared token for requests from the PS3.
-- `PS3AI_BRIDGE_HOST`: optional; defaults to `0.0.0.0`.
-- `PS3AI_BRIDGE_PORT`: optional; defaults to `8765`.
+- `OPENROUTER_API_KEY`: chave privada da OpenRouter.
+- `OPENROUTER_MODEL`: modelo principal; padrão `openrouter/free`.
+- `PS3AI_BRIDGE_TOKEN`: token compartilhado entre PS3 e bridge (recomendado).
+- `PS3AI_BRIDGE_HOST`: padrão `0.0.0.0`.
+- `PS3AI_BRIDGE_PORT`: padrão `8765`.
+- `PS3AI_WEB_SEARCH`: use `0` para desativar pesquisa web; padrão ativado.
 
-Do not commit a real key or token. Do not send either value in chat.
+Nunca envie a chave ou o token em mensagens, nem os inclua no repositório. Não exponha a porta da bridge diretamente à internet.
 
-## Start
+## Inicialização
 
-Run from this directory:
+Atualmente a versão base usa apenas a biblioteca padrão do Python:
 
 ```sh
 python3 server.py
 ```
 
-Find the local IPv4 address of the device running the bridge. The PS3 and bridge
-must be on the same trusted home network. The PS3 will later call:
+O PS3 e o celular/computador precisam estar na mesma rede local.
 
-- `GET http://BRIDGE_IP:8765/health`
-- `POST http://BRIDGE_IP:8765/chat`
+## Endpoints
 
-For chat, send JSON with a `messages` array containing only `user` and
-`assistant` entries, oldest first. The latest entry must be a user message.
-When `PS3AI_BRIDGE_TOKEN` is set, include it in the `X-PS3AI-Token` header.
+- `GET /health`
+- `POST /chat`
 
-Example request body:
+O corpo de `/chat` contém uma lista `messages` com mensagens `user` e `assistant`, em ordem cronológica. A última mensagem deve ser do usuário. Se `PS3AI_BRIDGE_TOKEN` estiver definido, o cliente envia o cabeçalho `X-PS3AI-Token`.
 
-```json
-{
-  "messages": [
-    {"role": "user", "content": "Oi!"},
-    {"role": "assistant", "content": "Ola! Como posso ajudar?"},
-    {"role": "user", "content": "O que voce consegue fazer?"}
-  ]
-}
-```
+Resposta de sucesso: `{"ok":true,"reply":"...","model":"..."}`.
 
-Success response: `{"ok":true,"reply":"...","model":"..."}`.
-Errors return `{"ok":false,"error":"..."}`.
+## Recursos nativos da bridge
 
-## Free model limits
+A própria bridge decide quando pesquisar informações atuais. Para temas de PS3, consulta fontes públicas de homebrew; também pode pesquisar repositórios públicos do GitHub. Esses recursos são internos da IA/API e não aparecem como plugins instaláveis na interface.
 
-The default `openrouter/free` router selects an available free model. Free
-models are rate-limited and availability can change. The PS3 client should show
-a friendly message when the bridge reports a rate limit or provider error.
+Metadados de fontes consultadas podem ser guardados em `knowledge.json` para recuperação posterior. A base armazena títulos, URLs e pequenos trechos, não baixa nem executa programas.
 
-## Network safety
+## Próxima etapa: SDK, fallback e JSON estruturado
 
-This bridge is intended for a trusted local network, not direct public exposure.
-Use a non-empty `PS3AI_BRIDGE_TOKEN`. Do not forward port 8765 from your router.
-The API key remains on the bridge device and is never sent to the PS3.
+A migração para o SDK oficial `openai` com `base_url` da OpenRouter será feita separadamente, depois de validar a limpeza da interface. Nessa etapa:
 
+1. O roteador `openrouter/free` será a primeira opção.
+2. Uma lista configurável de modelos alternativos será usada quando a primeira tentativa falhar.
+3. A bridge tentará solicitar uma resposta JSON com o campo `reply`.
+4. Se um modelo não aceitar saída estruturada, a bridge terá uma tentativa de compatibilidade e validará o conteúdo antes de responder ao PS3.
 
-## Current date and live web search
-
-The bridge adds the phone's current local date/time to every AI request. This
-helps answer date questions correctly without relying on the model's training cutoff.
-
-Live web search is enabled by default and uses DuckDuckGo HTML results through
-the phone's internet connection. Requests that clearly ask for current information
-or web research trigger a search. The retrieved titles, short snippets and URLs
-are passed to the model, which is instructed to cite useful source links and
-avoid inventing information.
-
-Optional setting:
-
-- `PS3AI_WEB_SEARCH=0`: disable web search. The default is enabled.
-
-Search is best-effort: search engines may block or limit requests, pages may move,
-and snippets are not a substitute for opening and checking the original source.
-No new API key is required for this search feature. The OpenRouter key remains
-private on the phone, and the PS3 PKG does not need to be rebuilt for bridge-only
-updates.
-
-
-## GitHub, Brewology and local knowledge base
-
-When a request triggers live research, the bridge also searches public GitHub
-repositories through the GitHub REST API. No GitHub token is required. The
-unauthenticated API has rate limits, so each search is intentionally small.
-
-For PS3 homebrew topics, the bridge first checks Brewology's public
-[PS3 new releases list](https://store.brewology.com/ps3/new/), then falls back
-to DuckDuckGo, Bing RSS and Google News RSS. Search engines and websites may
-change or temporarily block automated requests, so the bridge reports when
-usable results are unavailable.
-
-Useful source metadata (title, URL, short snippet, source and date first seen)
-is stored locally in `bridge/knowledge.json`. On later questions, the bridge
-can retrieve matching previously seen sources and provide them to the AI as
-background context. This is a small searchable reference library, not model
-retraining. It stores source metadata only: it does not download, install or
-execute programs. The file is created automatically after the first successful
-search and is capped at 300 entries.
-
-These features run on the phone/bridge. No PS3 PKG rebuild is required.
+O SDK e os fallbacks ainda não estão ativados nesta revisão.
