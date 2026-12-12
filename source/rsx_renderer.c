@@ -620,3 +620,80 @@ void rsx_renderer_shutdown(void)
     memset(g_cursor_saved_valid, 0, sizeof(g_cursor_saved_valid));
     g_ready = 0;
 }
+void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
+                                u32 selected, const char *status)
+{
+    frame_buffer *fb;
+    u32 id;
+    s32 scale, margin, header_h, row_h, i, y;
+    const u32 bg = rgb(7, 11, 27);
+    const u32 panel = rgb(16, 24, 47);
+    const u32 panel2 = rgb(23, 34, 62);
+    const u32 aqua = rgb(65, 211, 190);
+    const u32 purple = rgb(116, 82, 202);
+    const u32 white = rgb(235, 243, 252);
+    const u32 muted = rgb(137, 158, 185);
+    static const char *names[8] = {
+        "TRILHA SONORA GERAL", "STROBE", "DARK FANTASY",
+        "DARK FANTASY II", "ORDEM - PRIMEIRA", "ORDEM - SEGUNDA",
+        "ORDEM - TERCEIRA", "SALVAR CONFIGURACOES"
+    };
+    static const char *track_names[3] = {"STROBE", "DARK FANTASY", "DARK FANTASY II"};
+    if (!g_ready) return;
+    id = g_next_buffer;
+    fb = &g_buffers[id];
+    scale = g_width >= 1200 ? 2 : 1;
+    margin = 34 * scale;
+    header_h = 72 * scale;
+    row_h = 58 * scale;
+    fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
+    fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
+    fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
+    draw_text(fb, margin, 18 * scale, "PS3 AI  /  CONFIGURACOES", white, scale);
+    draw_text(fb, margin, 43 * scale, "TRILHA SONORA", aqua, scale);
+    fill_rect(fb, margin, header_h + 12 * scale,
+              (s32)g_width - margin * 2, row_h * 8 + 24 * scale, panel);
+    for (i = 0; i < 8; ++i) {
+        int active = i == (int)selected;
+        y = header_h + 22 * scale + i * row_h;
+        fill_rect(fb, margin + 10 * scale, y,
+                  (s32)g_width - margin * 2 - 20 * scale,
+                  row_h - 5 * scale, active ? purple : panel2);
+        draw_text(fb, margin + 24 * scale, y + 18 * scale,
+                  names[i], active ? white : muted, scale);
+        if (i == 0) {
+            draw_text(fb, (s32)g_width - margin - 112 * scale, y + 18 * scale,
+                      settings && settings->master_enabled ? "LIGADO" : "DESLIGADO",
+                      settings && settings->master_enabled ? aqua : muted, scale);
+        } else if (i >= 1 && i <= 3) {
+            int on = settings && (settings->enabled_mask & (1u << (i - 1)));
+            draw_text(fb, (s32)g_width - margin - 112 * scale, y + 18 * scale,
+                      on ? "ATIVADA" : "DESATIVADA", on ? aqua : muted, scale);
+        } else if (i >= 4 && i <= 6) {
+            unsigned int slot = (unsigned int)(i - 4);
+            unsigned int track = settings ? settings->order[slot] : slot;
+            if (track > 2) track = slot;
+            draw_text(fb, (s32)g_width - margin - 180 * scale, y + 18 * scale,
+                      track_names[track], aqua, scale);
+        } else {
+            draw_text(fb, (s32)g_width - margin - 112 * scale, y + 18 * scale,
+                      "X / ENTER", aqua, scale);
+        }
+    }
+    draw_text(fb, margin + 12 * scale,
+              header_h + 22 * scale + 8 * row_h + 8 * scale,
+              "CIMA/BAIXO: SELECIONAR   ESQUERDA/DIREITA: ALTERAR",
+              muted, scale);
+    draw_text(fb, margin + 12 * scale,
+              header_h + 22 * scale + 8 * row_h + 22 * scale,
+              "X: ALTERAR/SALVAR   O: VOLTAR", muted, scale);
+    if (status && *status)
+        draw_text(fb, margin, (s32)g_height - 18 * scale, status, aqua, scale);
+    g_cursor_saved_valid[id] = 0;
+    draw_cursor_on(fb, id);
+    if (gcmSetFlip(g_context, (s32)id) == 0) {
+        rsxFlushBuffer(g_context);
+        gcmSetWaitFlip(g_context);
+        g_next_buffer = (id + 1) % RSX_BUFFER_COUNT;
+    }
+}
