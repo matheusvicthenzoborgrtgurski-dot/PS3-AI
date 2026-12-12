@@ -39,6 +39,11 @@ jobs:
           umask 077
           mkdir -p build/package-files/USRDIR
           cp -a assets/. build/package-files/
+          mkdir -p build/package-files/USRDIR/assets/music
+          cp -f assets/music/*.mp3 build/package-files/USRDIR/assets/music/
+          test -s "build/package-files/USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3"
+          test -s "build/package-files/USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3"
+          test -s "build/package-files/USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3"
           printf '%s\\n' "$PS3AI_CFG_CONTENT" > build/package-files/USRDIR/PS3-AI.CFG
           test -s build/package-files/USRDIR/PS3-AI.CFG
 
@@ -91,6 +96,9 @@ jobs:
           "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg > dist/debug-package-list.txt
           grep -F 'USRDIR/EBOOT.BIN' dist/debug-package-list.txt
           grep -F 'USRDIR/PS3-AI.CFG' dist/debug-package-list.txt
+          grep -F 'USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3' dist/debug-package-list.txt
+          grep -F 'USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3' dist/debug-package-list.txt
+          grep -F 'USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3' dist/debug-package-list.txt
           grep -F 'ICON0.PNG' dist/debug-package-list.txt
           grep -F 'PIC1.PNG' dist/debug-package-list.txt
           cat dist/SHA256SUMS.txt
