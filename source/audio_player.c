@@ -16,8 +16,7 @@
 #define AUDIO_STACK (128 * 1024)
 #define TRACK_COUNT 3
 #define OUT_CAPACITY 4096
-#define SETTINGS_PATH "/dev_hdd0/data/PS3-AI/music.cfg"
-#define SETTINGS_TEMP "/dev_hdd0/data/PS3-AI/music.cfg.tmp"
+#define SETTINGS_PATH "/dev_hdd0/game/PS3AI0001/USRDIR/music.cfg"
 
 static const char *g_track_paths[TRACK_COUNT] = {
     "/dev_hdd0/game/PS3AI0001/assets/music/vidssave.com Strobe 256KBPS.mp3",
@@ -78,40 +77,43 @@ int audio_player_set_settings(const ps3ai_music_settings *s)
 {
     FILE *f;
     ps3ai_music_settings clean;
+    int write_error, close_error;
     if (!s || !valid_order(s)) return -1;
     clean = *s;
     clean.master_enabled = clean.master_enabled ? 1 : 0;
     clean.enabled_mask &= 7;
-    if (mkdir("/dev_hdd0/data", 0777) != 0 && errno != EEXIST) return -2;
-    if (mkdir("/dev_hdd0/data/PS3-AI", 0777) != 0 && errno != EEXIST) return -2;
-    f = fopen(SETTINGS_TEMP, "w");
-    if (!f) return -3;
-    {
-        int write_error = fprintf(f, "%d %u %u %u %u\n", clean.master_enabled,
-                                  clean.enabled_mask, clean.order[0],
-                                  clean.order[1], clean.order[2]) < 0;
-        int close_error = fclose(f) != 0;
-        if (write_error || close_error) {
-            remove(SETTINGS_TEMP);
-            return -4;
-        }
-    }
-    if (rename(SETTINGS_TEMP, SETTINGS_PATH) != 0) {
-        remove(SETTINGS_TEMP);
-        return -5;
-    }
+
+    /* USRDIR already exists after installation; avoid mkdir/rename on HEN. */
+    f = fopen(SETTINGS_PATH, "w");
+    if (!f) return -2;
+    write_error = fprintf(f, "%d %u %u %u %u\n", clean.master_enabled,
+                          clean.enabled_mask, clean.order[0],
+                          clean.order[1], clean.order[2]) < 0;
+    close_error = fclose(f) != 0;
+    if (write_error || close_error) return -3;
+
     g_master_enabled = clean.master_enabled;
     g_enabled_mask = clean.enabled_mask;
     g_order[0] = clean.order[0]; g_order[1] = clean.order[1]; g_order[2] = clean.order[2];
     ++g_settings_generation;
     return 0;
 }
+
 static int load_track(int index)
 {
     FILE *file;
     long length;
     size_t got;
+    /* Try both package-root and USRDIR asset layouts. */
     file = fopen(g_track_paths[index], "rb");
+    if (!file) {
+        static const char *usrdir_paths[TRACK_COUNT] = {
+            "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3",
+            "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3",
+            "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3"
+        };
+        file = fopen(usrdir_paths[index], "rb");
+    }
     if (!file) return -1;
     if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return -1; }
     length = ftell(file);
