@@ -403,6 +403,7 @@ static int download_speech_mp3(const char *text)
     long content_length = -1;
     size_t header_used = 0, written = 0;
     FILE *file = NULL;
+    header[0] = '\0';
 
     if (json_escape(text, escaped, sizeof(escaped)) < 0) return -1;
     request_length = snprintf(body, sizeof(body), "{\"text\":\"%s\"}", escaped);
