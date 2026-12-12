@@ -176,22 +176,39 @@ int main(void)
         pressed = buttons & ~((u32)previous_buttons);
         previous_buttons = (int)buttons;
 
-        if (pressed & PS3AI_BTN_BACK)
-            g_quit_requested = 1;
-        if (pressed & PS3AI_BTN_UP)
-            chat_scroll_up(&g_chat, 1);
-        if (pressed & PS3AI_BTN_DOWN)
-            chat_scroll_down(&g_chat, 1);
-        if (pressed & PS3AI_BTN_L1)
-            chat_scroll_up(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
-        if (pressed & PS3AI_BTN_R1)
-            chat_scroll_down(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
-        if (pressed & PS3AI_BTN_CONFIRM)
-            send_requested = 1;
+        if (settings_open) {
+            if (pressed & (PS3AI_BTN_BACK | PS3AI_BTN_START)) {
+                settings_open = 0;
+            } else if (pressed & PS3AI_BTN_UP) {
+                settings_selected = (settings_selected + 7) % 8;
+            } else if (pressed & PS3AI_BTN_DOWN) {
+                settings_selected = (settings_selected + 1) % 8;
+            } else if (settings_selected == 7 && (pressed & PS3AI_BTN_CONFIRM)) {
+                if (audio_player_set_settings(&music_settings) == 0)
+                    strncpy(status, "CONFIGURACOES SALVAS", sizeof(status) - 1);
+                else
+                    strncpy(status, "ERRO AO SALVAR CONFIGURACOES", sizeof(status) - 1);
+            } else if (pressed & (PS3AI_BTN_LEFT | PS3AI_BTN_RIGHT | PS3AI_BTN_CONFIRM)) {
+                int direction = (pressed & PS3AI_BTN_LEFT) ? -1 : 1;
+                change_music_setting(&music_settings, settings_selected, direction);
+                strncpy(status, "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
+            }
+        } else {
+            if (pressed & PS3AI_BTN_START) {
+                settings_open = 1;
+                settings_selected = 0;
+            }
+            if (pressed & PS3AI_BTN_BACK) g_quit_requested = 1;
+            if (pressed & PS3AI_BTN_UP) chat_scroll_up(&g_chat, 1);
+            if (pressed & PS3AI_BTN_DOWN) chat_scroll_down(&g_chat, 1);
+            if (pressed & PS3AI_BTN_L1) chat_scroll_up(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
+            if (pressed & PS3AI_BTN_R1) chat_scroll_down(&g_chat, PS3AI_CHAT_VISIBLE_LINES);
+            if (pressed & PS3AI_BTN_CONFIRM) send_requested = 1;
+        }
 
-        if (keyboard_ready)
+        if (keyboard_ready && !settings_open)
             (void)keyboard_input_poll(&g_chat, &send_requested, &back_requested);
-        if (back_requested)
+        if (back_requested && !settings_open)
             g_quit_requested = 1;
 
         if (mouse_ready) {
@@ -248,7 +265,7 @@ int main(void)
                                            g_mouse.connected);
         }
 
-        if (send_requested)
+        if (!settings_open && send_requested)
             send_chat_message(bridge_ready, bridge_init_rc, status, sizeof(status));
 
         if (bridge_ready && bridge_client_poll(reply, sizeof(reply))) {
@@ -257,8 +274,12 @@ int main(void)
             status[sizeof(status) - 1] = '\0';
         }
 
-        if (!g_quit_requested)
-            rsx_renderer_draw_chat(&g_chat, status);
+        if (!g_quit_requested) {
+            if (settings_open)
+                rsx_renderer_draw_settings(&music_settings, settings_selected, status);
+            else
+                rsx_renderer_draw_chat(&g_chat, status);
+        }
 
         usleep(16000);
     }
