@@ -264,7 +264,18 @@ int audio_player_init(void)
     if (audioPortOpen(&params, &g_port) != 0) goto fail;
     g_port_open = 1;
     if (audioGetPortConfig(g_port, &g_config) != 0) goto fail;
-    select_track((int)settings.order[0]);
+    {
+        int first = -1;
+        int pos;
+        for (pos = 0; pos < 3; ++pos) {
+            int track = (int)settings.order[pos];
+            if (settings.enabled_mask & (1u << track)) {
+                first = track;
+                break;
+            }
+        }
+        select_track(first >= 0 ? first : (int)settings.order[0]);
+    }
     g_worker_generation = g_settings_generation;
     g_stop = 0;
     if (audioPortStart(g_port) != 0) goto fail;
