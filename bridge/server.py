@@ -734,6 +734,62 @@ class BridgeHandler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global PS3_CLIENT_IP
+        if self.path == "/speech":
+            if not self._authorized():
+                send_json(self, 401, {"ok": False, "error": "unauthorized"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length <= 0 or length > 12000:
+                send_json(self, 413, {"ok": False, "error": "invalid_speech_request_size"})
+                return
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                speech_text = body.get("text") if isinstance(body, dict) else None
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                send_json(self, 400, {"ok": False, "error": "invalid_json"})
+                return
+            if not isinstance(speech_text, str):
+                send_json(self, 400, {"ok": False, "error": "invalid_speech_text"})
+                return
+            speech_text = speech_text.strip()
+            if not speech_text or len(speech_text) > 3000:
+                send_json(self, 400, {"ok": False, "error": "invalid_speech_text_length"})
+                return
+            try:
+                import tempfile
+                import edge_tts
+                with tempfile.NamedTemporaryFile(prefix="ps3ai-tts-", suffix=".mp3",
+                                                 delete=False) as audio_file:
+                    audio_path = audio_file.name
+                try:
+                    edge_tts.Communicate(
+                        speech_text, "pt-BR-AntonioNeural"
+                    ).save_sync(audio_path)
+                    with open(audio_path, "rb") as audio_file:
+                        audio_data = audio_file.read(4 * 1024 * 1024 + 1)
+                finally:
+                    try:
+                        os.remove(audio_path)
+                    except OSError:
+                        pass
+                if not audio_data or len(audio_data) > 4 * 1024 * 1024:
+                    send_json(self, 502, {"ok": False, "error": "speech_audio_invalid"})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/mpeg")
+                self.send_header("Content-Length", str(len(audio_data)))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(audio_data)
+            except ImportError:
+                send_json(self, 503, {"ok": False, "error": "edge_tts_not_installed"})
+            except Exception:
+                send_json(self, 502, {"ok": False, "error": "speech_generation_failed"})
+            return
         if self.path == '/register':
             if not self._authorized():
                 send_json(self, 401, {'ok': False, 'error': 'unauthorized'})

@@ -641,16 +641,17 @@ void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
     const u32 purple = rgb(116, 82, 202);
     const u32 white = rgb(235, 243, 252);
     const u32 muted = rgb(137, 158, 185);
-    static const char *names[8] = {
+    static const char *names[9] = {
         "TRILHA SONORA GERAL", "STROBE", "DARK FANTASY",
         "DARK FANTASY II", "ORDEM - PRIMEIRA", "ORDEM - SEGUNDA",
-        "ORDEM - TERCEIRA", "SALVAR CONFIGURACOES"
+        "ORDEM - TERCEIRA", "VOZ DAS RESPOSTAS",
+        "SALVAR CONFIGURACOES"
     };
     static const char *track_names[3] = {"STROBE", "DARK FANTASY", "DARK FANTASY II"};
     if (!g_ready) return;
     id = g_next_buffer;
     fb = &g_buffers[id];
-    scale = g_width >= 1200 ? 2 : 1;
+    scale = (g_width >= 1600 && g_height >= 900) ? 2 : 1;
     margin = 34 * scale;
     header_h = 72 * scale;
     row_h = 44 * scale;
@@ -660,8 +661,8 @@ void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
     draw_text(fb, margin, 18 * scale, "PS3 AI  /  CONFIGURAÇÕES", white, scale);
     draw_text(fb, margin, 43 * scale, "TRILHA SONORA", aqua, scale);
     fill_rect(fb, margin, header_h + 12 * scale,
-              (s32)g_width - margin * 2, row_h * 8 + 24 * scale, panel);
-    for (i = 0; i < 8; ++i) {
+              (s32)g_width - margin * 2, row_h * 9 + 24 * scale, panel);
+    for (i = 0; i < 9; ++i) {
         int active = i == (int)selected;
         y = header_h + 22 * scale + i * row_h;
         fill_rect(fb, margin + 10 * scale, y,
@@ -683,17 +684,21 @@ void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
             if (track > 2) track = slot;
             draw_text(fb, (s32)g_width - margin - 180 * scale, y + 18 * scale,
                       track_names[track], aqua, scale);
+        } else if (i == 7) {
+            int on = settings && settings->voice_enabled;
+            draw_text(fb, (s32)g_width - margin - 112 * scale, y + 18 * scale,
+                      on ? "LIGADA" : "DESLIGADA", on ? aqua : muted, scale);
         } else {
             draw_text(fb, (s32)g_width - margin - 112 * scale, y + 18 * scale,
                       "X / ENTER", aqua, scale);
         }
     }
     draw_text(fb, margin + 12 * scale,
-              header_h + 22 * scale + 8 * row_h + 8 * scale,
+              header_h + 22 * scale + 9 * row_h + 8 * scale,
               "CIMA/BAIXO: SELECIONAR   ESQUERDA/DIREITA: ALTERAR",
               muted, scale);
     draw_text(fb, margin + 12 * scale,
-              header_h + 22 * scale + 8 * row_h + 22 * scale,
+              header_h + 22 * scale + 9 * row_h + 22 * scale,
               "X/ENTER: ALTERAR/SALVAR   ESC/O: VOLTAR", muted, scale);
     if (status && *status)
         draw_text(fb, margin, (s32)g_height - 18 * scale, status, aqua, scale);

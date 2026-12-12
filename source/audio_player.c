@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 
 #define AUDIO_RATE 48000.0
 #define AUDIO_STACK (128 * 1024)
@@ -42,12 +43,25 @@ static volatile int g_master_enabled = 1;
 static volatile unsigned int g_enabled_mask = 7;
 static volatile unsigned int g_order[3] = {0,1,2};
 static unsigned int g_worker_generation;
+#define SPEECH_PATH_SIZE 256
+static char g_speech_path[SPEECH_PATH_SIZE];
+static volatile int g_speech_pending;
+static volatile int g_speech_busy;
+static unsigned char *g_speech_data;
+static size_t g_speech_size, g_speech_offset;
+static mp3dec_t g_speech_decoder;
+static double g_speech_resample_pos;
+static float g_speech_out[OUT_CAPACITY * 2];
+static unsigned int g_speech_out_count, g_speech_out_pos;
+static int g_speech_active;
+
 
 static void defaults(ps3ai_music_settings *s)
 {
     s->master_enabled = 1;
     s->enabled_mask = 7;
     s->order[0] = 0; s->order[1] = 1; s->order[2] = 2;
+    s->voice_enabled = 1;
 }
 static int valid_order(const ps3ai_music_settings *s)
 {
@@ -58,16 +72,18 @@ static int valid_order(const ps3ai_music_settings *s)
 void audio_player_get_settings(ps3ai_music_settings *s)
 {
     FILE *f;
-    int master, mask, a, b, c;
+    int master, mask, a, b, c, voice = 1;
     if (!s) return;
     defaults(s);
     f = fopen(SETTINGS_PATH, "r");
     if (!f) return;
     if (fscanf(f, "%d %d %d %d %d", &master, &mask, &a, &b, &c) == 5) {
+        (void)fscanf(f, "%d", &voice);
         ps3ai_music_settings loaded;
         loaded.master_enabled = master ? 1 : 0;
         loaded.enabled_mask = (u8)(mask & 7);
         loaded.order[0] = (u8)a; loaded.order[1] = (u8)b; loaded.order[2] = (u8)c;
+        loaded.voice_enabled = voice ? 1 : 0;
         if (a >= 0 && b >= 0 && c >= 0 && valid_order(&loaded))
             *s = loaded;
     }
@@ -95,13 +111,14 @@ int audio_player_set_settings(const ps3ai_music_settings *s)
     clean = *s;
     clean.master_enabled = clean.master_enabled ? 1 : 0;
     clean.enabled_mask &= 7;
+    clean.voice_enabled = clean.voice_enabled ? 1 : 0;
 
     /* USRDIR already exists after installation; avoid mkdir/rename on HEN. */
     f = fopen(SETTINGS_PATH, "w");
     if (!f) return -2;
-    write_error = fprintf(f, "%d %u %u %u %u\n", clean.master_enabled,
+    write_error = fprintf(f, "%d %u %u %u %u %d\n", clean.master_enabled,
                           clean.enabled_mask, clean.order[0],
-                          clean.order[1], clean.order[2]) < 0;
+                          clean.order[1], clean.order[2], clean.voice_enabled) < 0;
     close_error = fclose(f) != 0;
     if (write_error || close_error) return -3;
 
@@ -210,8 +227,108 @@ static int decode_output_frame(void)
     }
     return 0;
 }
+
+int audio_player_queue_speech(const char *path)
+{
+    size_t n;
+    if (!g_thread_valid || !path || !path[0] || g_speech_busy) return -1;
+    n = strlen(path);
+    if (n >= sizeof(g_speech_path)) return -1;
+    memcpy(g_speech_path, path, n + 1);
+    g_speech_busy = 1;
+    g_speech_pending = 1;
+    return 0;
+}
+
+static void speech_stop(void)
+{
+    free(g_speech_data);
+    g_speech_data = NULL;
+    g_speech_size = g_speech_offset = 0;
+    g_speech_out_count = g_speech_out_pos = 0;
+    g_speech_active = 0;
+    g_speech_busy = 0;
+}
+
+static void speech_start_pending(void)
+{
+    FILE *f;
+    long length;
+    if (!g_speech_pending) return;
+    g_speech_pending = 0;
+    f = fopen(g_speech_path, "rb");
+    if (!f || fseek(f, 0, SEEK_END) != 0) {
+        if (f) fclose(f);
+        speech_stop();
+        return;
+    }
+    length = ftell(f);
+    if (length <= 0 || length > 4 * 1024 * 1024 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f); speech_stop(); return;
+    }
+    g_speech_data = (unsigned char *)malloc((size_t)length);
+    if (!g_speech_data) { fclose(f); speech_stop(); return; }
+    if (fread(g_speech_data, 1, (size_t)length, f) != (size_t)length) {
+        fclose(f); speech_stop(); return;
+    }
+    fclose(f);
+    (void)unlink(g_speech_path);
+    g_speech_size = (size_t)length;
+    g_speech_offset = 0;
+    g_speech_resample_pos = 0.0;
+    g_speech_out_count = g_speech_out_pos = 0;
+    mp3dec_init(&g_speech_decoder);
+    g_speech_active = 1;
+}
+
+static int speech_decode_frame(void)
+{
+    int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+    mp3dec_frame_info_t info;
+    int samples, channels;
+    double step;
+    while (g_speech_offset < g_speech_size) {
+        size_t remaining = g_speech_size - g_speech_offset;
+        samples = mp3dec_decode_frame(&g_speech_decoder,
+            g_speech_data + g_speech_offset, (int)remaining, pcm, &info);
+        if (info.frame_bytes > 0) g_speech_offset += (size_t)info.frame_bytes;
+        if (samples <= 0) {
+            if (info.frame_bytes > 0) continue;
+            break;
+        }
+        channels = info.channels == 1 ? 1 : 2;
+        if (info.hz <= 0) continue;
+        step = (double)info.hz / AUDIO_RATE;
+        g_speech_out_count = 0; g_speech_out_pos = 0;
+        while (g_speech_resample_pos < (double)samples &&
+               g_speech_out_count < OUT_CAPACITY) {
+            int at = (int)g_speech_resample_pos;
+            int left = pcm[at * channels];
+            int right = channels == 1 ? left : pcm[at * 2 + 1];
+            g_speech_out[g_speech_out_count * 2] = ((float)left / 32768.0f) * 0.85f;
+            g_speech_out[g_speech_out_count * 2 + 1] = ((float)right / 32768.0f) * 0.85f;
+            ++g_speech_out_count;
+            g_speech_resample_pos += step;
+        }
+        g_speech_resample_pos -= (double)samples;
+        if (g_speech_out_count) return 1;
+    }
+    speech_stop();
+    return 0;
+}
+
 static void next_stereo_sample(float *left, float *right)
 {
+    if (g_speech_pending) speech_start_pending();
+    while (g_speech_active && g_speech_out_pos >= g_speech_out_count) {
+        if (!speech_decode_frame()) break;
+    }
+    if (g_speech_active && g_speech_out_pos < g_speech_out_count) {
+        *left = g_speech_out[g_speech_out_pos * 2];
+        *right = g_speech_out[g_speech_out_pos * 2 + 1];
+        ++g_speech_out_pos;
+        return;
+    }
     while (g_out_pos >= g_out_count) {
         if (!g_master_enabled || !(g_enabled_mask & 7)) {
             *left = *right = 0.0f; return;
@@ -304,6 +421,7 @@ void audio_player_shutdown(void)
     }
     if (g_port_open) { audioPortStop(g_port); audioPortClose(g_port); g_port_open = 0; }
     if (g_audio_ready) { audioQuit(); g_audio_ready = 0; }
+    speech_stop();
     for (i = 0; i < TRACK_COUNT; ++i) {
         free(g_tracks[i].data); g_tracks[i].data = NULL; g_tracks[i].size = 0;
     }
