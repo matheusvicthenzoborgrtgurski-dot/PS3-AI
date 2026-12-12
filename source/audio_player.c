@@ -226,7 +226,7 @@ static int decode_output_frame(void)
 int audio_player_queue_speech(const char *path)
 {
     size_t n;
-    if (!path || !path[0] || g_speech_busy) return -1;
+    if (!g_thread_valid || !path || !path[0] || g_speech_busy) return -1;
     n = strlen(path);
     if (n >= sizeof(g_speech_path)) return -1;
     memcpy(g_speech_path, path, n + 1);
@@ -267,6 +267,7 @@ static void speech_start_pending(void)
         fclose(f); speech_stop(); return;
     }
     fclose(f);
+    (void)unlink(g_speech_path);
     g_speech_size = (size_t)length;
     g_speech_offset = 0;
     g_speech_resample_pos = 0.0;
@@ -415,6 +416,7 @@ void audio_player_shutdown(void)
     }
     if (g_port_open) { audioPortStop(g_port); audioPortClose(g_port); g_port_open = 0; }
     if (g_audio_ready) { audioQuit(); g_audio_ready = 0; }
+    speech_stop();
     for (i = 0; i < TRACK_COUNT; ++i) {
         free(g_tracks[i].data); g_tracks[i].data = NULL; g_tracks[i].size = 0;
     }
