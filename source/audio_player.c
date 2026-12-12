@@ -73,6 +73,19 @@ void audio_player_get_settings(ps3ai_music_settings *s)
     }
     fclose(f);
 }
+void audio_player_apply_settings(const ps3ai_music_settings *s)
+{
+    ps3ai_music_settings clean;
+    if (!s || !valid_order(s)) return;
+    clean = *s;
+    clean.master_enabled = clean.master_enabled ? 1 : 0;
+    clean.enabled_mask &= 7;
+    g_master_enabled = clean.master_enabled;
+    g_enabled_mask = clean.enabled_mask;
+    g_order[0] = clean.order[0]; g_order[1] = clean.order[1]; g_order[2] = clean.order[2];
+    ++g_settings_generation;
+}
+
 int audio_player_set_settings(const ps3ai_music_settings *s)
 {
     FILE *f;
@@ -92,10 +105,7 @@ int audio_player_set_settings(const ps3ai_music_settings *s)
     close_error = fclose(f) != 0;
     if (write_error || close_error) return -3;
 
-    g_master_enabled = clean.master_enabled;
-    g_enabled_mask = clean.enabled_mask;
-    g_order[0] = clean.order[0]; g_order[1] = clean.order[1]; g_order[2] = clean.order[2];
-    ++g_settings_generation;
+    audio_player_apply_settings(&clean);
     return 0;
 }
 
