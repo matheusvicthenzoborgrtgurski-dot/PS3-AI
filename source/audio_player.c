@@ -60,6 +60,7 @@ static void defaults(ps3ai_music_settings *s)
     s->master_enabled = 1;
     s->enabled_mask = 7;
     s->order[0] = 0; s->order[1] = 1; s->order[2] = 2;
+    s->voice_enabled = 1;
 }
 static int valid_order(const ps3ai_music_settings *s)
 {
@@ -70,16 +71,18 @@ static int valid_order(const ps3ai_music_settings *s)
 void audio_player_get_settings(ps3ai_music_settings *s)
 {
     FILE *f;
-    int master, mask, a, b, c;
+    int master, mask, a, b, c, voice = 1;
     if (!s) return;
     defaults(s);
     f = fopen(SETTINGS_PATH, "r");
     if (!f) return;
     if (fscanf(f, "%d %d %d %d %d", &master, &mask, &a, &b, &c) == 5) {
+        (void)fscanf(f, "%d", &voice);
         ps3ai_music_settings loaded;
         loaded.master_enabled = master ? 1 : 0;
         loaded.enabled_mask = (u8)(mask & 7);
         loaded.order[0] = (u8)a; loaded.order[1] = (u8)b; loaded.order[2] = (u8)c;
+        loaded.voice_enabled = voice ? 1 : 0;
         if (a >= 0 && b >= 0 && c >= 0 && valid_order(&loaded))
             *s = loaded;
     }
