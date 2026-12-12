@@ -207,16 +207,20 @@ u32 keyboard_settings_poll(void)
             if (!key) continue;
             if (key & KB_RAWDAT) {
                 raw = (u16)(key & ~KB_RAWDAT);
-                switch (raw) {
-                    case KB_RAWKEY_UP_ARROW: actions |= PS3AI_KB_UP; break;
-                    case KB_RAWKEY_DOWN_ARROW: actions |= PS3AI_KB_DOWN; break;
-                    case 0x50: actions |= PS3AI_KB_LEFT; break;  /* HID Left */
-                    case 0x4F: actions |= PS3AI_KB_RIGHT; break; /* HID Right */
-                    case KB_RAWKEY_ENTER:
-                    case KB_RAWKEY_KPAD_ENTER: actions |= PS3AI_KB_CONFIRM; break;
-                    case KB_RAWKEY_ESC: actions |= PS3AI_KB_BACK; break;
-                    default: break;
-                }
+                /* Accept both PSL1GHT raw-key aliases and standard USB HID usages. */
+                if (raw == KB_RAWKEY_UP_ARROW || raw == 0x52)
+                    actions |= PS3AI_KB_UP;
+                else if (raw == KB_RAWKEY_DOWN_ARROW || raw == 0x51)
+                    actions |= PS3AI_KB_DOWN;
+                else if (raw == 0x50)
+                    actions |= PS3AI_KB_LEFT;
+                else if (raw == 0x4F)
+                    actions |= PS3AI_KB_RIGHT;
+                else if (raw == KB_RAWKEY_ENTER || raw == KB_RAWKEY_KPAD_ENTER ||
+                         raw == 0x28 || raw == 0x58)
+                    actions |= PS3AI_KB_CONFIRM;
+                else if (raw == KB_RAWKEY_ESC || raw == 0x29)
+                    actions |= PS3AI_KB_BACK;
             } else {
                 raw = (u16)(key & ~KB_KEYPAD);
                 if (raw == '\r' || raw == '\n') actions |= PS3AI_KB_CONFIRM;
