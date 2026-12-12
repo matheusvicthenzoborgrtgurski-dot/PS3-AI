@@ -487,8 +487,10 @@ static int download_speech_mp3(const char *text)
 static void speech_worker(void *arg)
 {
     (void)arg;
-    if (download_speech_mp3(g_speech_text) == 0)
-        (void)audio_player_queue_speech(SPEECH_FILE);
+    if (download_speech_mp3(g_speech_text) == 0) {
+        if (audio_player_queue_speech(SPEECH_FILE) != 0)
+            (void)unlink(SPEECH_FILE);
+    }
     sysThreadExit(0);
 }
 
