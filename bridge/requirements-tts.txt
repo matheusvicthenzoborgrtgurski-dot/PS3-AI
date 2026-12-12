@@ -1,0 +1,2 @@
+# Optional dependency for PS3-AI voice replies on the Android bridge.
+edge-tts>=7.4.0
