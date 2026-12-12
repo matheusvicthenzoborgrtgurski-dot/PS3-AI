@@ -176,6 +176,7 @@ int main(void)
         int send_requested = 0;
         int back_requested = 0;
         int mouse_changed = 0;
+        int settings_requested = 0;
 
         sysUtilCheckCallback();
         if (g_menu_open) {
@@ -223,7 +224,12 @@ int main(void)
         }
 
         if (keyboard_ready && !settings_open)
-            (void)keyboard_input_poll(&g_chat, &send_requested, &back_requested);
+            (void)keyboard_input_poll(&g_chat, &send_requested, &back_requested,
+                                      &settings_requested);
+        if (settings_requested && !settings_open) {
+            settings_open = 1;
+            settings_selected = 0;
+        }
         if (back_requested && !settings_open)
             g_quit_requested = 1;
 
@@ -232,6 +238,15 @@ int main(void)
                 rsx_renderer_width(), rsx_renderer_height());
             if (!settings_open && (g_mouse.pressed & 0x03u) != 0) {
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
+                s32 settings_x = (s32)rsx_renderer_width() - 34 * scale - 132 * scale;
+                s32 settings_y = 12 * scale;
+                if (g_mouse.x >= settings_x &&
+                    g_mouse.x < settings_x + 132 * scale &&
+                    g_mouse.y >= settings_y &&
+                    g_mouse.y < settings_y + 40 * scale) {
+                    settings_open = 1;
+                    settings_selected = 0;
+                }
                 s32 margin = 28 * scale;
                 s32 card_gap = 8 * scale;
                 s32 card_start_y = 76 * scale;
