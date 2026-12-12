@@ -694,7 +694,7 @@ void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
               muted, scale);
     draw_text(fb, margin + 12 * scale,
               header_h + 22 * scale + 8 * row_h + 22 * scale,
-              "X: ALTERAR/SALVAR   O: VOLTAR", muted, scale);
+              "X/ENTER: ALTERAR/SALVAR   ESC/O: VOLTAR", muted, scale);
     if (status && *status)
         draw_text(fb, margin, (s32)g_height - 18 * scale, status, aqua, scale);
     g_cursor_saved_valid[id] = 0;
