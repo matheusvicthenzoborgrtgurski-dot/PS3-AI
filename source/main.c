@@ -21,7 +21,7 @@ static ps3ai_mouse_state g_mouse;
 static void change_music_setting(ps3ai_music_settings *settings, u32 row, int direction)
 {
     if (!settings) return;
-    if (row == 8) {
+    if (row == 7) {
         settings->voice_enabled = !settings->voice_enabled;
         bridge_client_set_voice_enabled(settings->voice_enabled);
         return;
@@ -236,7 +236,7 @@ int main(void)
                 settings_open = 0;
             } else {
                 if (key_actions & PS3AI_KB_UP)
-                    settings_selected = (settings_selected + 7) % 8;
+                    settings_selected = (settings_selected + 8) % 9;
                 if (key_actions & PS3AI_KB_DOWN)
                     settings_selected = (settings_selected + 1) % 8;
                 if (key_actions & (PS3AI_KB_LEFT | PS3AI_KB_RIGHT | PS3AI_KB_CONFIRM)) {
