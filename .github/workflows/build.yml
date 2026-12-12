@@ -45,7 +45,7 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \\
+          sudo apt-get install -y --no-install-recommends \
             build-essential python3 libgmp10 libssl3 zlib1g
 
       - name: Cache ps3dev SDK
@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           ARCHIVE="$RUNNER_TEMP/ps3dev.tar.gz"
           if [ ! -f "$ARCHIVE" ]; then
-            curl -fL --retry 3 --retry-delay 5 -o "$ARCHIVE" \\
+            curl -fL --retry 3 --retry-delay 5 -o "$ARCHIVE" \
               "https://github.com/ps3dev/ps3dev/releases/download/${PS3DEV_TAG}/${PS3DEV_ASSET}"
           fi
           echo "${PS3DEV_SHA256}  ${ARCHIVE}" | sha256sum -c -
