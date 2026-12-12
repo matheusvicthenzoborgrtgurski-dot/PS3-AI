@@ -1,4 +1,5 @@
 #include "bridge_client.h"
+#include "audio_player.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +21,8 @@
 #define RESPONSE_SIZE 16384
 #define THREAD_STACK (64 * 1024)
 #define MUSIC_CACHE_FILE "/dev_hdd0/data/PS3-AI/library/youtube_music.tsv"
+#define SPEECH_FILE "/dev_hdd0/tmp/ps3ai_speech.mp3"
+#define SPEECH_RESPONSE_LIMIT (4 * 1024 * 1024)
 
 static char g_token[TOKEN_SIZE];
 static char g_message[1024];
@@ -32,6 +35,9 @@ static int g_reply_is_ai;
 static int g_net_ready;
 static int g_thread_valid;
 static sys_ppu_thread_t g_thread;
+static sys_ppu_thread_t g_speech_thread;
+static int g_speech_thread_valid;
+static char g_speech_text[RESPONSE_SIZE];
 
 static void history_add(char role, const char *message)
 {
@@ -382,6 +388,103 @@ static int perform_request(void)
     return extract_reply(body_start, g_reply, sizeof(g_reply));
 }
 
+
+static int download_speech_mp3(const char *text)
+{
+    int fd, request_length, status = 0;
+    struct sockaddr_in address;
+    char escaped[RESPONSE_SIZE * 2];
+    char body[REQUEST_SIZE];
+    char request[REQUEST_SIZE + 1024];
+    char header[4096];
+    char chunk[4096];
+    char *header_end;
+    char *length_header;
+    long content_length = -1;
+    size_t header_used = 0, written = 0;
+    FILE *file = NULL;
+
+    if (json_escape(text, escaped, sizeof(escaped)) < 0) return -1;
+    request_length = snprintf(body, sizeof(body), "{\"text\":\"%s\"}", escaped);
+    if (request_length <= 0 || (size_t)request_length >= sizeof(body)) return -1;
+
+    fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) return -2;
+    memset(&address, 0, sizeof(address));
+    address.sin_family = AF_INET;
+    address.sin_port = htons(BRIDGE_PORT);
+    address.sin_addr.s_addr = inet_addr(BRIDGE_HOST);
+    if (connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+        close(fd); return -3;
+    }
+    request_length = snprintf(request, sizeof(request),
+        "POST /speech HTTP/1.0\r\nHost: " BRIDGE_HOST ":8765\r\n"
+        "Content-Type: application/json; charset=utf-8\r\n"
+        "X-PS3AI-Token: %s\r\nContent-Length: %lu\r\n"
+        "Connection: close\r\n\r\n%s",
+        g_token, (unsigned long)strlen(body), body);
+    if (request_length <= 0 || (size_t)request_length >= sizeof(request) ||
+        send_all(fd, request, (size_t)request_length) != 0) {
+        close(fd); return -4;
+    }
+
+    while (header_used + 1 < sizeof(header) && !strstr(header, "\r\n\r\n")) {
+        ssize_t n = recv(fd, header + header_used, sizeof(header) - header_used - 1, 0);
+        if (n <= 0) { close(fd); return -5; }
+        header_used += (size_t)n;
+        header[header_used] = '\0';
+    }
+    header_end = strstr(header, "\r\n\r\n");
+    if (!header_end || sscanf(header, "HTTP/%*s %d", &status) != 1 || status != 200) {
+        close(fd); return -6;
+    }
+    length_header = strstr(header, "Content-Length:");
+    if (!length_header) length_header = strstr(header, "content-length:");
+    if (length_header) content_length = atol(strchr(length_header, ':') + 1);
+    if (content_length <= 0 || content_length > SPEECH_RESPONSE_LIMIT) {
+        close(fd); return -7;
+    }
+    file = fopen(SPEECH_FILE, "wb");
+    if (!file) { close(fd); return -8; }
+
+    {
+        char *body_start = header_end + 4;
+        size_t initial = header_used - (size_t)(body_start - header);
+        if (initial > 0) {
+            if (initial > (size_t)content_length) initial = (size_t)content_length;
+            if (fwrite(body_start, 1, initial, file) != initial) {
+                fclose(file); close(fd); unlink(SPEECH_FILE); return -9;
+            }
+            written += initial;
+        }
+    }
+    while (written < (size_t)content_length) {
+        size_t want = sizeof(chunk);
+        ssize_t n;
+        if (want > (size_t)content_length - written)
+            want = (size_t)content_length - written;
+        n = recv(fd, chunk, want, 0);
+        if (n <= 0) {
+            fclose(file); close(fd); unlink(SPEECH_FILE); return -10;
+        }
+        if (fwrite(chunk, 1, (size_t)n, file) != (size_t)n) {
+            fclose(file); close(fd); unlink(SPEECH_FILE); return -11;
+        }
+        written += (size_t)n;
+    }
+    fclose(file);
+    close(fd);
+    return 0;
+}
+
+static void speech_worker(void *arg)
+{
+    (void)arg;
+    if (download_speech_mp3(g_speech_text) == 0)
+        (void)audio_player_queue_speech(SPEECH_FILE);
+    sysThreadExit(0);
+}
+
 static void network_worker(void *arg)
 {
     int result;
@@ -478,7 +581,19 @@ int bridge_client_poll(char *reply, size_t reply_size)
         strncpy(reply, g_reply, reply_size - 1);
         reply[reply_size - 1] = '\0';
     }
-    if (g_reply[0] && g_reply_is_ai) history_add('a', g_reply);
+    if (g_reply[0] && g_reply_is_ai) {
+        history_add('a', g_reply);
+        if (g_speech_thread_valid) {
+            u64 speech_result = 0;
+            sysThreadJoin(g_speech_thread, &speech_result);
+            g_speech_thread_valid = 0;
+        }
+        strncpy(g_speech_text, g_reply, sizeof(g_speech_text) - 1);
+        g_speech_text[sizeof(g_speech_text) - 1] = '\0';
+        if (sysThreadCreate(&g_speech_thread, speech_worker, NULL, 1500,
+                            THREAD_STACK, THREAD_JOINABLE, "ps3ai_speech") == 0)
+            g_speech_thread_valid = 1;
+    }
     g_reply_is_ai = 0;
     g_state = 0;
     return 1;
@@ -490,6 +605,11 @@ void bridge_client_shutdown(void)
         u64 retval = 0;
         sysThreadJoin(g_thread, &retval);
         g_thread_valid = 0;
+    }
+    if (g_speech_thread_valid) {
+        u64 speech_result = 0;
+        sysThreadJoin(g_speech_thread, &speech_result);
+        g_speech_thread_valid = 0;
     }
     if (g_net_ready) {
         netDeinitialize();
