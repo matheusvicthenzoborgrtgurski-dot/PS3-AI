@@ -110,13 +110,14 @@ int audio_player_set_settings(const ps3ai_music_settings *s)
     clean = *s;
     clean.master_enabled = clean.master_enabled ? 1 : 0;
     clean.enabled_mask &= 7;
+    clean.voice_enabled = clean.voice_enabled ? 1 : 0;
 
     /* USRDIR already exists after installation; avoid mkdir/rename on HEN. */
     f = fopen(SETTINGS_PATH, "w");
     if (!f) return -2;
-    write_error = fprintf(f, "%d %u %u %u %u\n", clean.master_enabled,
+    write_error = fprintf(f, "%d %u %u %u %u %d\n", clean.master_enabled,
                           clean.enabled_mask, clean.order[0],
-                          clean.order[1], clean.order[2]) < 0;
+                          clean.order[1], clean.order[2], clean.voice_enabled) < 0;
     close_error = fclose(f) != 0;
     if (write_error || close_error) return -3;
 
