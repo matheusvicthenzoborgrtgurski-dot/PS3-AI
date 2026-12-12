@@ -7,6 +7,7 @@ typedef struct {
     int master_enabled;
     u8 enabled_mask;
     u8 order[3];
+    int voice_enabled;
 } ps3ai_music_settings;
 
 void audio_player_get_settings(ps3ai_music_settings *settings);
