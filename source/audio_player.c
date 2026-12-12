@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <unistd.h>
 
 #define AUDIO_RATE 48000.0
 #define AUDIO_STACK (128 * 1024)
