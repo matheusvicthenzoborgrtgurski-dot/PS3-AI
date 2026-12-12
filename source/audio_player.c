@@ -19,9 +19,9 @@
 #define SETTINGS_PATH "/dev_hdd0/game/PS3AI0001/USRDIR/music.cfg"
 
 static const char *g_track_paths[TRACK_COUNT] = {
-    "/dev_hdd0/game/PS3AI0001/assets/music/vidssave.com Strobe 256KBPS.mp3",
-    "/dev_hdd0/game/PS3AI0001/assets/music/vidssave.com dark fantasy 256KBPS.mp3",
-    "/dev_hdd0/game/PS3AI0001/assets/music/vidssave.com dark fantasy II 256KBPS.mp3"
+    "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3",
+    "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3",
+    "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3"
 };
 
 typedef struct { unsigned char *data; size_t size; } audio_track;
@@ -104,16 +104,8 @@ static int load_track(int index)
     FILE *file;
     long length;
     size_t got;
-    /* Try both package-root and USRDIR asset layouts. */
+    /* Music is staged and verified at this exact installed USRDIR path. */
     file = fopen(g_track_paths[index], "rb");
-    if (!file) {
-        static const char *usrdir_paths[TRACK_COUNT] = {
-            "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3",
-            "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3",
-            "/dev_hdd0/game/PS3AI0001/USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3"
-        };
-        file = fopen(usrdir_paths[index], "rb");
-    }
     if (!file) return -1;
     if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return -1; }
     length = ftell(file);
