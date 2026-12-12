@@ -645,7 +645,7 @@ void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
     scale = g_width >= 1200 ? 2 : 1;
     margin = 34 * scale;
     header_h = 72 * scale;
-    row_h = 58 * scale;
+    row_h = 44 * scale;
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
     fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
