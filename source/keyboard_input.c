@@ -186,6 +186,47 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
     return changed;
 }
 
+
+/* Read navigation keys separately so chat typing never consumes settings input. */
+u32 keyboard_settings_poll(void)
+{
+    KbInfo info;
+    u32 port, actions = 0;
+    if (!g_keyboard_ready) return 0;
+    memset(&info, 0, sizeof(info));
+    if (ioKbGetInfo(&info) != 0) return 0;
+    for (port = 0; port < MAX_KB_PORT_NUM; ++port) {
+        KbData data;
+        u32 i;
+        if (!info.status[port]) continue;
+        memset(&data, 0, sizeof(data));
+        if (ioKbRead(port, &data) != 0 || data.nb_keycode <= 0) continue;
+        for (i = 0; i < (u32)data.nb_keycode && i < MAX_KEYCODES; ++i) {
+            u16 key = data.keycode[i];
+            u16 raw;
+            if (!key) continue;
+            if (key & KB_RAWDAT) {
+                raw = (u16)(key & ~KB_RAWDAT);
+                switch (raw) {
+                    case KB_RAWKEY_UP_ARROW: actions |= PS3AI_KB_UP; break;
+                    case KB_RAWKEY_DOWN_ARROW: actions |= PS3AI_KB_DOWN; break;
+                    case 0x50: actions |= PS3AI_KB_LEFT; break;  /* HID Left */
+                    case 0x4F: actions |= PS3AI_KB_RIGHT; break; /* HID Right */
+                    case KB_RAWKEY_ENTER:
+                    case KB_RAWKEY_KPAD_ENTER: actions |= PS3AI_KB_CONFIRM; break;
+                    case KB_RAWKEY_ESC: actions |= PS3AI_KB_BACK; break;
+                    default: break;
+                }
+            } else {
+                raw = (u16)(key & ~KB_KEYPAD);
+                if (raw == '\r' || raw == '\n') actions |= PS3AI_KB_CONFIRM;
+                else if (raw == 0x1B) actions |= PS3AI_KB_BACK;
+            }
+        }
+    }
+    return actions;
+}
+
 void keyboard_input_shutdown(void)
 {
     if (!g_keyboard_ready) return;
