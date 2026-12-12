@@ -649,7 +649,7 @@ void rsx_renderer_draw_settings(const ps3ai_music_settings *settings,
     fill_rect(fb, 0, 0, (s32)g_width, (s32)g_height, bg);
     fill_rect(fb, 0, 0, (s32)g_width, header_h, panel);
     fill_rect(fb, 0, header_h - 3 * scale, (s32)g_width, 3 * scale, aqua);
-    draw_text(fb, margin, 18 * scale, "PS3 AI  /  CONFIGURACOES", white, scale);
+    draw_text(fb, margin, 18 * scale, "PS3 AI  /  CONFIGURAÇÕES", white, scale);
     draw_text(fb, margin, 43 * scale, "TRILHA SONORA", aqua, scale);
     fill_rect(fb, margin, header_h + 12 * scale,
               (s32)g_width - margin * 2, row_h * 8 + 24 * scale, panel);
