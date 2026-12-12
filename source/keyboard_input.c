@@ -3,6 +3,11 @@
 #include <io/kb.h>
 #include <string.h>
 
+/* USB HID usage ID for F1; fallback for SDK headers that omit the alias. */
+#ifndef KB_RAWKEY_F1
+#define KB_RAWKEY_F1 0x3A
+#endif
+
 static int g_keyboard_ready;
 static u16 g_pending_dead_key;
 
@@ -154,12 +159,11 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
 
             if (key & KB_RAWDAT) {
                 u16 raw = (u16)(key & ~KB_RAWDAT);
-#ifdef KB_RAWKEY_F1
                 if (raw == KB_RAWKEY_F1) {
                     if (settings_requested) *settings_requested = 1;
-                } else
-#endif
-                keyboard_raw_key(raw, chat, send_requested, back_requested);
+                } else {
+                    keyboard_raw_key(raw, chat, send_requested, back_requested);
+                }
                 if (raw == KB_RAWKEY_SPACE) changed = 1;
             } else {
                 value = (u16)(key & ~KB_KEYPAD);
