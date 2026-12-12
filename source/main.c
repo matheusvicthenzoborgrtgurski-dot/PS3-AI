@@ -238,7 +238,7 @@ int main(void)
                 if (key_actions & PS3AI_KB_UP)
                     settings_selected = (settings_selected + 8) % 9;
                 if (key_actions & PS3AI_KB_DOWN)
-                    settings_selected = (settings_selected + 1) % 8;
+                    settings_selected = (settings_selected + 1) % 9;
                 if (key_actions & (PS3AI_KB_LEFT | PS3AI_KB_RIGHT | PS3AI_KB_CONFIRM)) {
                     if (settings_selected == 8 && (key_actions & PS3AI_KB_CONFIRM)) {
                         int save_rc = audio_player_set_settings(&music_settings);
@@ -247,7 +247,7 @@ int main(void)
                     } else {
                         int direction = (key_actions & PS3AI_KB_LEFT) ? -1 : 1;
                         change_music_setting(&music_settings, settings_selected, direction);
-                        strncpy(status, row == 7 ? "VOZ ATUALIZADA" : "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
+                        strncpy(status, settings_selected == 7 ? "VOZ ATUALIZADA" : "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
                     }
                 }
             }
