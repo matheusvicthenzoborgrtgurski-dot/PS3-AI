@@ -18,6 +18,29 @@ static s32 g_sysutil_slot = -1;
 static ps3ai_chat g_chat;
 static ps3ai_mouse_state g_mouse;
 
+static void change_music_setting(ps3ai_music_settings *settings, u32 row, int direction)
+{
+    if (!settings) return;
+    if (row == 0) {
+        settings->master_enabled = !settings->master_enabled;
+    } else if (row >= 1 && row <= 3) {
+        settings->enabled_mask ^= (u8)(1u << (row - 1));
+    } else if (row >= 4 && row <= 6) {
+        u32 slot = row - 4;
+        u32 next = (settings->order[slot] + (direction >= 0 ? 1 : 2)) % 3;
+        u32 other;
+        for (other = 0; other < 3; ++other) {
+            if (other != slot && settings->order[other] == next) {
+                u8 tmp = settings->order[slot];
+                settings->order[slot] = settings->order[other];
+                settings->order[other] = tmp;
+                break;
+            }
+        }
+    }
+    (void)audio_player_set_settings(settings);
+}
+
 static const char *g_webman_prompts[4] = {
     "Consulte a temperatura atual do PS3 usando o webMAN MOD.",
     "Mostre as informacoes do sistema do PS3.",
@@ -91,10 +114,14 @@ int main(void)
     int keyboard_ready = 0;
     int mouse_ready = 0;
     int previous_buttons = 0;
+    int settings_open = 0;
+    u32 settings_selected = 0;
+    ps3ai_music_settings music_settings;
     char status[128] = "INICIANDO PS3 AI...";
     char reply[PS3AI_CHAT_REPLY_SIZE];
 
     chat_init(&g_chat);
+    audio_player_get_settings(&music_settings);
     memset(&g_mouse, 0, sizeof(g_mouse));
 
     rc = rsx_renderer_init();
@@ -170,7 +197,7 @@ int main(void)
         if (mouse_ready) {
             mouse_changed = mouse_input_poll(&g_mouse,
                 rsx_renderer_width(), rsx_renderer_height());
-            if ((g_mouse.pressed & 0x03u) != 0) {
+            if (!settings_open && (g_mouse.pressed & 0x03u) != 0) {
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
                 s32 margin = 28 * scale;
                 s32 card_gap = 8 * scale;
