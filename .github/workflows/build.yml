@@ -25,7 +25,7 @@ jobs:
       - name: Validate Android bridge Python syntax
         run: python3 -m py_compile bridge/server.py bridge/plugins/manager.py
 
-      - name: Prepare private bridge config for package
+      - name: Prepare private bridge config and XMB artwork
         env:
           PS3AI_CFG_CONTENT: ${{ secrets.PS3AI_CFG_CONTENT }}
         run: |
@@ -34,18 +34,18 @@ jobs:
             echo "::error::Configure the PS3AI_CFG_CONTENT repository secret before building the installable PKG."
             exit 1
           fi
+          test -s assets/ICON0.PNG
+          test -s assets/PIC1.PNG
           umask 077
           mkdir -p build/package-files/USRDIR
-          if [ -d assets ]; then
-            cp -a assets/. build/package-files/
-          fi
-          printf '%s\n' "$PS3AI_CFG_CONTENT" > build/package-files/USRDIR/PS3-AI.CFG
+          cp -a assets/. build/package-files/
+          printf '%s\\n' "$PS3AI_CFG_CONTENT" > build/package-files/USRDIR/PS3-AI.CFG
           test -s build/package-files/USRDIR/PS3-AI.CFG
 
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get install -y --no-install-recommends \\
             build-essential python3 libgmp10 libssl3 zlib1g
 
       - name: Cache ps3dev SDK
@@ -59,7 +59,7 @@ jobs:
           set -euo pipefail
           ARCHIVE="$RUNNER_TEMP/ps3dev.tar.gz"
           if [ ! -f "$ARCHIVE" ]; then
-            curl -fL --retry 3 --retry-delay 5 -o "$ARCHIVE" \
+            curl -fL --retry 3 --retry-delay 5 -o "$ARCHIVE" \\
               "https://github.com/ps3dev/ps3dev/releases/download/${PS3DEV_TAG}/${PS3DEV_ASSET}"
           fi
           echo "${PS3DEV_SHA256}  ${ARCHIVE}" | sha256sum -c -
@@ -68,6 +68,13 @@ jobs:
           tar xzf "$ARCHIVE" -C "$RUNNER_TEMP/ps3sdk"
           echo "PS3DEV=$RUNNER_TEMP/ps3sdk/ps3dev" >> "$GITHUB_ENV"
           echo "PSL1GHT=$RUNNER_TEMP/ps3sdk/ps3dev" >> "$GITHUB_ENV"
+
+      - name: Install custom XMB icon
+        run: |
+          set -euo pipefail
+          cp assets/ICON0.PNG "$PS3DEV/bin/ICON0.PNG"
+          test -s "$PS3DEV/bin/ICON0.PNG"
+          test -s build/package-files/PIC1.PNG
 
       - name: Show toolchain version
         run: |
@@ -81,11 +88,11 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist
-          # This pkg utility lists raw PKGs, but reports Unsupported Type for finalized NPDRM PKGs.
-          # Inspect the raw package for file paths; validate the finalized package header below.
           "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg > dist/debug-package-list.txt
           grep -F 'USRDIR/EBOOT.BIN' dist/debug-package-list.txt
           grep -F 'USRDIR/PS3-AI.CFG' dist/debug-package-list.txt
+          grep -F 'ICON0.PNG' dist/debug-package-list.txt
+          grep -F 'PIC1.PNG' dist/debug-package-list.txt
           cat dist/SHA256SUMS.txt
 
       - name: Assert package headers
