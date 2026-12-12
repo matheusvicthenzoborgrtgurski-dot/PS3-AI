@@ -18,15 +18,10 @@ void chat_clear(ps3ai_chat *chat)
     memset(chat, 0, sizeof(*chat));
 }
 
-int chat_add_message(ps3ai_chat *chat, ps3ai_chat_role role, const char *text)
+static void append_message_chunk(ps3ai_chat *chat, ps3ai_chat_role role,
+                                  const char *text, u32 length)
 {
     u32 index;
-    u32 length;
-    if (!chat || !text || !text[0]) return 0;
-
-    length = (u32)strlen(text);
-    if (length >= PS3AI_CHAT_MESSAGE_SIZE) length = PS3AI_CHAT_MESSAGE_SIZE - 1;
-
     if (chat->count < PS3AI_CHAT_MAX_MESSAGES) {
         index = physical_index(chat, chat->count);
         chat->count++;
@@ -35,10 +30,33 @@ int chat_add_message(ps3ai_chat *chat, ps3ai_chat_role role, const char *text)
         chat->first = (chat->first + 1) % PS3AI_CHAT_MAX_MESSAGES;
         if (chat->scroll > 0) chat->scroll--;
     }
-
     chat->messages[index].role = role;
     memcpy(chat->messages[index].text, text, length);
     chat->messages[index].text[length] = '\0';
+}
+
+int chat_add_message(ps3ai_chat *chat, ps3ai_chat_role role, const char *text)
+{
+    const char *p;
+    if (!chat || !text || !text[0]) return 0;
+    p = text;
+    while (*p) {
+        u32 length = (u32)strlen(p);
+        u32 take = length >= PS3AI_CHAT_MESSAGE_SIZE ?
+                   PS3AI_CHAT_MESSAGE_SIZE - 1 : length;
+        u32 i;
+        if (p[take] != '\0') {
+            for (i = take; i > 0; --i) {
+                if (p[i - 1] == ' ') { take = i - 1; break; }
+            }
+            if (take == 0) take = PS3AI_CHAT_MESSAGE_SIZE - 1;
+            while (take > 0 && (((u8)p[take] & 0xC0) == 0x80)) --take;
+            if (take == 0) return 0;
+        }
+        append_message_chunk(chat, role, p, take);
+        p += take;
+        while (*p == ' ') ++p;
+    }
     chat->scroll = 0;
     return 1;
 }

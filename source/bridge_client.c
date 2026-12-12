@@ -306,6 +306,9 @@ static int perform_request(void)
     int body_length, request_length, status = 0;
     size_t received = 0;
 
+    /* Refresh DHCP discovery on every request before sending chat. */
+    (void)plugin_http_request("POST", "/register", "{}", NULL, 0);
+
     if (json_escape(g_message, escaped, sizeof(escaped)) < 0)
         return -1;
     body_length = snprintf(body, sizeof(body), "{\"messages\":[");
@@ -424,6 +427,11 @@ int bridge_client_init(void)
             while (n && (g_token[n - 1] == '\n' || g_token[n - 1] == '\r' ||
                          g_token[n - 1] == ' ' || g_token[n - 1] == '\t'))
                 g_token[--n] = '\0';
+            /* Accept a literal escaped newline suffix (slash + n) from older config editors. */
+            n = strlen(g_token);
+            if (n >= 2 && g_token[n - 2] == '/' && g_token[n - 1] == 'n') {
+                g_token[n - 2] = '\0';
+            }
             while (*start == ' ' || *start == '\t') ++start;
             if (start != g_token) memmove(g_token, start, strlen(start) + 1);
             /* Ignore a UTF-8 BOM sometimes added by mobile text editors. */

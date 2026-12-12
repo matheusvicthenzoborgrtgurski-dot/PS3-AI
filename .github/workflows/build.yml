@@ -10,8 +10,6 @@ permissions:
   contents: read
 
 env:
-  # Same pinned PS3DEV/PSL1GHT release used by the known-good
-  # PS3-CHATGPT-HOMEBREW build.
   PS3DEV_TAG: nightly-2026-11-16
   PS3DEV_ASSET: ps3dev-linux-X64.tar.gz
   PS3DEV_SHA256: 1d4a518cd0afc05dd75246d71ca016d8f8aa918ba3ec452ba92b865137afe054
@@ -23,6 +21,31 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Validate Android bridge Python syntax
+        run: python3 -m py_compile bridge/server.py bridge/plugins/manager.py
+
+      - name: Prepare private bridge config and XMB artwork
+        env:
+          PS3AI_CFG_CONTENT: ${{ secrets.PS3AI_CFG_CONTENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PS3AI_CFG_CONTENT:-}" ]; then
+            echo "::error::Configure the PS3AI_CFG_CONTENT repository secret before building the installable PKG."
+            exit 1
+          fi
+          test -s assets/ICON0.PNG
+          test -s assets/PIC1.PNG
+          umask 077
+          mkdir -p build/package-files/USRDIR
+          cp -a assets/. build/package-files/
+          mkdir -p build/package-files/USRDIR/assets/music
+          cp -f assets/music/*.mp3 build/package-files/USRDIR/assets/music/
+          test -s "build/package-files/USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3"
+          test -s "build/package-files/USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3"
+          test -s "build/package-files/USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3"
+          printf '%s\\n' "$PS3AI_CFG_CONTENT" > build/package-files/USRDIR/PS3-AI.CFG
+          test -s build/package-files/USRDIR/PS3-AI.CFG
 
       - name: Install host dependencies
         run: |
@@ -51,6 +74,13 @@ jobs:
           echo "PS3DEV=$RUNNER_TEMP/ps3sdk/ps3dev" >> "$GITHUB_ENV"
           echo "PSL1GHT=$RUNNER_TEMP/ps3sdk/ps3dev" >> "$GITHUB_ENV"
 
+      - name: Install custom XMB icon
+        run: |
+          set -euo pipefail
+          cp assets/ICON0.PNG "$PS3DEV/bin/ICON0.PNG"
+          test -s "$PS3DEV/bin/ICON0.PNG"
+          test -s build/package-files/PIC1.PNG
+
       - name: Show toolchain version
         run: |
           "$PS3DEV/ppu/bin/ppu-gcc" --version | head -n 1
@@ -63,8 +93,14 @@ jobs:
         run: |
           set -euo pipefail
           ls -l dist
-          "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg
-          "$PS3DEV/bin/pkg" -l dist/PS3-AI.pkg | head -n 12
+          "$PS3DEV/bin/pkg" -l dist/PS3-AI-debug.pkg > dist/debug-package-list.txt
+          grep -F 'USRDIR/EBOOT.BIN' dist/debug-package-list.txt
+          grep -F 'USRDIR/PS3-AI.CFG' dist/debug-package-list.txt
+          grep -F 'USRDIR/assets/music/vidssave.com Strobe 256KBPS.mp3' dist/debug-package-list.txt
+          grep -F 'USRDIR/assets/music/vidssave.com dark fantasy 256KBPS.mp3' dist/debug-package-list.txt
+          grep -F 'USRDIR/assets/music/vidssave.com dark fantasy II 256KBPS.mp3' dist/debug-package-list.txt
+          grep -F 'ICON0.PNG' dist/debug-package-list.txt
+          grep -F 'PIC1.PNG' dist/debug-package-list.txt
           cat dist/SHA256SUMS.txt
 
       - name: Assert package headers
