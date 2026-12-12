@@ -38,7 +38,7 @@ static void change_music_setting(ps3ai_music_settings *settings, u32 row, int di
             }
         }
     }
-    (void)audio_player_set_settings(settings);
+    audio_player_apply_settings(settings);
 }
 
 static const char *g_webman_prompts[4] = {
