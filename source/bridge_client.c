@@ -590,8 +590,10 @@ int bridge_client_poll(char *reply, size_t reply_size)
         strncpy(reply, g_reply, reply_size - 1);
         reply[reply_size - 1] = '\0';
     }
-    if (g_reply[0] && g_reply_is_ai && g_voice_enabled) {
+    if (g_reply[0] && g_reply_is_ai) {
         history_add('a', g_reply);
+    }
+    if (g_reply[0] && g_reply_is_ai && g_voice_enabled) {
         if (g_speech_thread_valid) {
             u64 speech_result = 0;
             sysThreadJoin(g_speech_thread, &speech_result);
