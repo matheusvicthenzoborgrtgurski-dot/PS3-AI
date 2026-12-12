@@ -86,11 +86,15 @@ int audio_player_set_settings(const ps3ai_music_settings *s)
     if (mkdir("/dev_hdd0/data/PS3-AI", 0777) != 0 && errno != EEXIST) return -2;
     f = fopen(SETTINGS_TEMP, "w");
     if (!f) return -3;
-    if (fprintf(f, "%d %u %u %u %u\n", clean.master_enabled,
-                clean.enabled_mask, clean.order[0], clean.order[1],
-                clean.order[2]) < 0 || fclose(f) != 0) {
-        remove(SETTINGS_TEMP);
-        return -4;
+    {
+        int write_error = fprintf(f, "%d %u %u %u %u\n", clean.master_enabled,
+                                  clean.enabled_mask, clean.order[0],
+                                  clean.order[1], clean.order[2]) < 0;
+        int close_error = fclose(f) != 0;
+        if (write_error || close_error) {
+            remove(SETTINGS_TEMP);
+            return -4;
+        }
     }
     if (rename(SETTINGS_TEMP, SETTINGS_PATH) != 0) {
         remove(SETTINGS_TEMP);
