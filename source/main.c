@@ -238,7 +238,7 @@ int main(void)
                 rsx_renderer_width(), rsx_renderer_height());
             if (!settings_open && (g_mouse.pressed & 0x03u) != 0) {
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
-                s32 settings_x = (s32)rsx_renderer_width() - 34 * scale - 132 * scale;
+                s32 settings_x = (s32)rsx_renderer_width() - 28 * scale - 132 * scale;
                 s32 settings_y = 12 * scale;
                 if (g_mouse.x >= settings_x &&
                     g_mouse.x < settings_x + 132 * scale &&
@@ -247,6 +247,7 @@ int main(void)
                     settings_open = 1;
                     settings_selected = 0;
                 }
+                if (!settings_open) {
                 s32 margin = 28 * scale;
                 s32 card_gap = 8 * scale;
                 s32 card_start_y = 76 * scale;
@@ -289,6 +290,7 @@ int main(void)
                         g_mouse.y >= button_y &&
                         g_mouse.y < button_y + 52 * scale)
                         send_requested = 1;
+                }
                 }
             }
             if (mouse_changed)
