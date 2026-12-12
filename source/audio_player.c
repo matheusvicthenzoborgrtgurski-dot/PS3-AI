@@ -250,13 +250,17 @@ int audio_player_init(void)
     audioPortParam params;
     ps3ai_music_settings settings;
     int i;
+    int failure_code = -20;
     memset(g_tracks, 0, sizeof(g_tracks));
     audio_player_get_settings(&settings);
     g_master_enabled = settings.master_enabled;
     g_enabled_mask = settings.enabled_mask;
     g_order[0] = settings.order[0]; g_order[1] = settings.order[1]; g_order[2] = settings.order[2];
     for (i = 0; i < TRACK_COUNT; ++i) {
-        if (load_track(i) != 0) goto fail;
+        if (load_track(i) != 0) {
+            failure_code = -10 - i;
+            goto fail;
+        }
     }
     if (audioInit() != 0) goto fail;
     g_audio_ready = 1;
@@ -287,7 +291,7 @@ int audio_player_init(void)
     return 0;
 fail:
     audio_player_shutdown();
-    return -1;
+    return failure_code;
 }
 void audio_player_shutdown(void)
 {
