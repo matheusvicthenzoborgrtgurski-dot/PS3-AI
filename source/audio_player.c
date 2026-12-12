@@ -42,6 +42,18 @@ static volatile int g_master_enabled = 1;
 static volatile unsigned int g_enabled_mask = 7;
 static volatile unsigned int g_order[3] = {0,1,2};
 static unsigned int g_worker_generation;
+#define SPEECH_PATH_SIZE 256
+static char g_speech_path[SPEECH_PATH_SIZE];
+static volatile int g_speech_pending;
+static volatile int g_speech_busy;
+static unsigned char *g_speech_data;
+static size_t g_speech_size, g_speech_offset;
+static mp3dec_t g_speech_decoder;
+static double g_speech_resample_pos;
+static float g_speech_out[OUT_CAPACITY * 2];
+static unsigned int g_speech_out_count, g_speech_out_pos;
+static int g_speech_active;
+
 
 static void defaults(ps3ai_music_settings *s)
 {
@@ -210,8 +222,107 @@ static int decode_output_frame(void)
     }
     return 0;
 }
+
+int audio_player_queue_speech(const char *path)
+{
+    size_t n;
+    if (!path || !path[0] || g_speech_busy) return -1;
+    n = strlen(path);
+    if (n >= sizeof(g_speech_path)) return -1;
+    memcpy(g_speech_path, path, n + 1);
+    g_speech_busy = 1;
+    g_speech_pending = 1;
+    return 0;
+}
+
+static void speech_stop(void)
+{
+    free(g_speech_data);
+    g_speech_data = NULL;
+    g_speech_size = g_speech_offset = 0;
+    g_speech_out_count = g_speech_out_pos = 0;
+    g_speech_active = 0;
+    g_speech_busy = 0;
+}
+
+static void speech_start_pending(void)
+{
+    FILE *f;
+    long length;
+    if (!g_speech_pending) return;
+    g_speech_pending = 0;
+    f = fopen(g_speech_path, "rb");
+    if (!f || fseek(f, 0, SEEK_END) != 0) {
+        if (f) fclose(f);
+        speech_stop();
+        return;
+    }
+    length = ftell(f);
+    if (length <= 0 || length > 4 * 1024 * 1024 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f); speech_stop(); return;
+    }
+    g_speech_data = (unsigned char *)malloc((size_t)length);
+    if (!g_speech_data) { fclose(f); speech_stop(); return; }
+    if (fread(g_speech_data, 1, (size_t)length, f) != (size_t)length) {
+        fclose(f); speech_stop(); return;
+    }
+    fclose(f);
+    g_speech_size = (size_t)length;
+    g_speech_offset = 0;
+    g_speech_resample_pos = 0.0;
+    g_speech_out_count = g_speech_out_pos = 0;
+    mp3dec_init(&g_speech_decoder);
+    g_speech_active = 1;
+}
+
+static int speech_decode_frame(void)
+{
+    int16_t pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
+    mp3dec_frame_info_t info;
+    int samples, channels;
+    double step;
+    while (g_speech_offset < g_speech_size) {
+        size_t remaining = g_speech_size - g_speech_offset;
+        samples = mp3dec_decode_frame(&g_speech_decoder,
+            g_speech_data + g_speech_offset, (int)remaining, pcm, &info);
+        if (info.frame_bytes > 0) g_speech_offset += (size_t)info.frame_bytes;
+        if (samples <= 0) {
+            if (info.frame_bytes > 0) continue;
+            break;
+        }
+        channels = info.channels == 1 ? 1 : 2;
+        if (info.hz <= 0) continue;
+        step = (double)info.hz / AUDIO_RATE;
+        g_speech_out_count = 0; g_speech_out_pos = 0;
+        while (g_speech_resample_pos < (double)samples &&
+               g_speech_out_count < OUT_CAPACITY) {
+            int at = (int)g_speech_resample_pos;
+            int left = pcm[at * channels];
+            int right = channels == 1 ? left : pcm[at * 2 + 1];
+            g_speech_out[g_speech_out_count * 2] = ((float)left / 32768.0f) * 0.85f;
+            g_speech_out[g_speech_out_count * 2 + 1] = ((float)right / 32768.0f) * 0.85f;
+            ++g_speech_out_count;
+            g_speech_resample_pos += step;
+        }
+        g_speech_resample_pos -= (double)samples;
+        if (g_speech_out_count) return 1;
+    }
+    speech_stop();
+    return 0;
+}
+
 static void next_stereo_sample(float *left, float *right)
 {
+    if (g_speech_pending) speech_start_pending();
+    while (g_speech_active && g_speech_out_pos >= g_speech_out_count) {
+        if (!speech_decode_frame()) break;
+    }
+    if (g_speech_active && g_speech_out_pos < g_speech_out_count) {
+        *left = g_speech_out[g_speech_out_pos * 2];
+        *right = g_speech_out[g_speech_out_pos * 2 + 1];
+        ++g_speech_out_pos;
+        return;
+    }
     while (g_out_pos >= g_out_count) {
         if (!g_master_enabled || !(g_enabled_mask & 7)) {
             *left = *right = 0.0f; return;
