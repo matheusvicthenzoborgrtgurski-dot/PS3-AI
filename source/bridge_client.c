@@ -32,6 +32,7 @@ static u32 g_history_count;
 static char g_reply[RESPONSE_SIZE];
 static volatile int g_state;
 static int g_reply_is_ai;
+static volatile int g_voice_enabled = 1;
 static int g_net_ready;
 static int g_thread_valid;
 static sys_ppu_thread_t g_thread;
@@ -298,6 +299,11 @@ int bridge_client_music_library(ps3ai_music_track *tracks, size_t capacity,
     }
     *track_count = count;
     return count ? 0 : -3;
+}
+
+void bridge_client_set_voice_enabled(int enabled)
+{
+    g_voice_enabled = enabled ? 1 : 0;
 }
 
 static int perform_request(void)
@@ -582,7 +588,7 @@ int bridge_client_poll(char *reply, size_t reply_size)
         strncpy(reply, g_reply, reply_size - 1);
         reply[reply_size - 1] = '\0';
     }
-    if (g_reply[0] && g_reply_is_ai) {
+    if (g_reply[0] && g_reply_is_ai && g_voice_enabled) {
         history_add('a', g_reply);
         if (g_speech_thread_valid) {
             u64 speech_result = 0;
