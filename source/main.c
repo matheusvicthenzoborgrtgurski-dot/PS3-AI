@@ -214,7 +214,7 @@ int main(void)
             } else if (pressed & (PS3AI_BTN_LEFT | PS3AI_BTN_RIGHT | PS3AI_BTN_CONFIRM)) {
                 int direction = (pressed & PS3AI_BTN_LEFT) ? -1 : 1;
                 change_music_setting(&music_settings, settings_selected, direction);
-                strncpy(status, "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
+                strncpy(status, settings_selected == 7 ? "VOZ ATUALIZADA" : "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
             }
         } else {
             if (pressed & PS3AI_BTN_START) {
@@ -247,7 +247,7 @@ int main(void)
                     } else {
                         int direction = (key_actions & PS3AI_KB_LEFT) ? -1 : 1;
                         change_music_setting(&music_settings, settings_selected, direction);
-                        strncpy(status, "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
+                        strncpy(status, row == 7 ? "VOZ ATUALIZADA" : "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
                     }
                 }
             }
