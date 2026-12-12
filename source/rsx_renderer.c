@@ -374,6 +374,14 @@ static void draw_chat_frame(frame_buffer *fb, const ps3ai_chat *chat, const char
     draw_text(fb, margin + 16 * scale, 17 * scale, "PS3 AI", white, scale);
     draw_text(fb, margin + 16 * scale, 37 * scale, "ASSISTENTE INTELIGENTE", muted, scale);
 
+    /* Persistent on-screen settings button; its hitbox matches main.c. */
+    fill_rect(fb, (s32)g_width - margin - 132 * scale, 12 * scale,
+              132 * scale, 40 * scale, purple);
+    fill_rect(fb, (s32)g_width - margin - 128 * scale, 16 * scale,
+              124 * scale, 32 * scale, panel2);
+    draw_text(fb, (s32)g_width - margin - 116 * scale, 29 * scale,
+              "CONFIG (F1)", aqua, scale);
+
     fill_rect(fb, margin, header_h + 12 * scale,
               (s32)g_width - margin * 2,
               (s32)g_height - header_h - composer_h - margin - 12 * scale,
