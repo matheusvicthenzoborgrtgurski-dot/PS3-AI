@@ -223,6 +223,30 @@ int main(void)
             if (pressed & PS3AI_BTN_CONFIRM) send_requested = 1;
         }
 
+
+        if (settings_open && keyboard_ready) {
+            u32 key_actions = keyboard_settings_poll();
+            if (key_actions & PS3AI_KB_BACK) {
+                settings_open = 0;
+            } else {
+                if (key_actions & PS3AI_KB_UP)
+                    settings_selected = (settings_selected + 7) % 8;
+                if (key_actions & PS3AI_KB_DOWN)
+                    settings_selected = (settings_selected + 1) % 8;
+                if (key_actions & (PS3AI_KB_LEFT | PS3AI_KB_RIGHT | PS3AI_KB_CONFIRM)) {
+                    if (settings_selected == 7 && (key_actions & PS3AI_KB_CONFIRM)) {
+                        int save_rc = audio_player_set_settings(&music_settings);
+                        strncpy(status, save_rc == 0 ? "CONFIGURACOES SALVAS" :
+                                "ERRO AO SALVAR CONFIGURACOES", sizeof(status) - 1);
+                    } else {
+                        int direction = (key_actions & PS3AI_KB_LEFT) ? -1 : 1;
+                        change_music_setting(&music_settings, settings_selected, direction);
+                        strncpy(status, "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
+                    }
+                }
+            }
+        }
+
         if (keyboard_ready && !settings_open)
             (void)keyboard_input_poll(&g_chat, &send_requested, &back_requested,
                                       &settings_requested);
@@ -236,6 +260,29 @@ int main(void)
         if (mouse_ready) {
             mouse_changed = mouse_input_poll(&g_mouse,
                 rsx_renderer_width(), rsx_renderer_height());
+
+            if (settings_open && (g_mouse.pressed & 0x01u) != 0) {
+                s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
+                s32 margin = 34 * scale;
+                s32 header_h = 72 * scale;
+                s32 row_h = 44 * scale;
+                s32 row_top = header_h + 22 * scale;
+                if (g_mouse.x >= margin + 10 * scale &&
+                    g_mouse.x < (s32)rsx_renderer_width() - margin - 10 * scale &&
+                    g_mouse.y >= row_top &&
+                    g_mouse.y < row_top + 8 * row_h) {
+                    u32 row = (u32)((g_mouse.y - row_top) / row_h);
+                    settings_selected = row;
+                    if (row == 7) {
+                        int save_rc = audio_player_set_settings(&music_settings);
+                        strncpy(status, save_rc == 0 ? "CONFIGURACOES SALVAS" :
+                                "ERRO AO SALVAR CONFIGURACOES", sizeof(status) - 1);
+                    } else {
+                        change_music_setting(&music_settings, row, 1);
+                        strncpy(status, "TRILHA SONORA ATUALIZADA", sizeof(status) - 1);
+                    }
+                }
+            }
             if (!settings_open && (g_mouse.pressed & 0x03u) != 0) {
                 s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
                 s32 settings_x = (s32)rsx_renderer_width() - 28 * scale - 132 * scale;
