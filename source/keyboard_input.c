@@ -123,7 +123,7 @@ static void keyboard_raw_key(u16 raw, ps3ai_chat *chat,
     }
 }
 
-int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_requested)
+int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_requested, int *settings_requested)
 {
     KbInfo info;
     u32 port;
@@ -154,6 +154,11 @@ int keyboard_input_poll(ps3ai_chat *chat, int *send_requested, int *back_request
 
             if (key & KB_RAWDAT) {
                 u16 raw = (u16)(key & ~KB_RAWDAT);
+#ifdef KB_RAWKEY_F1
+                if (raw == KB_RAWKEY_F1) {
+                    if (settings_requested) *settings_requested = 1;
+                } else
+#endif
                 keyboard_raw_key(raw, chat, send_requested, back_requested);
                 if (raw == KB_RAWKEY_SPACE) changed = 1;
             } else {
