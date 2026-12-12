@@ -14,6 +14,7 @@ typedef struct {
 } ps3ai_music_track;
 
 int bridge_client_init(void);
+void bridge_client_set_voice_enabled(int enabled);
 int bridge_client_request(const char *message);
 /* Returns 1 when a request finishes, 0 while idle/running. */
 int bridge_client_poll(char *reply, size_t reply_size);
