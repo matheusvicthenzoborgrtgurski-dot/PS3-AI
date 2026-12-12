@@ -113,6 +113,7 @@ int main(void)
     int bridge_init_rc = -1;
     int keyboard_ready = 0;
     int mouse_ready = 0;
+    int audio_rc = 0;
     int previous_buttons = 0;
     int settings_open = 0;
     u32 settings_selected = 0;
@@ -130,7 +131,7 @@ int main(void)
 
     rsx_renderer_draw_chat(&g_chat, "RSX INICIADO");
     /* Audio is optional: missing files or audio-device errors must not stop the chat. */
-    (void)audio_player_init();
+    audio_rc = audio_player_init();
 
     if (controller_init() == 0)
         strncpy(status, "CONTROLE CONECTADO", sizeof(status) - 1);
@@ -155,6 +156,16 @@ int main(void)
         strncpy(status, "BRIDGE CONFIGURACAO INDISPONIVEL", sizeof(status) - 1);
     }
     status[sizeof(status) - 1] = '\0';
+    if (audio_rc <= -10 && audio_rc >= -12) {
+        char audio_status[64];
+        snprintf(audio_status, sizeof(audio_status),
+                 "ARQUIVO DA MUSICA %d NAO ENCONTRADO", -audio_rc - 9);
+        strncpy(status, audio_status, sizeof(status) - 1);
+        status[sizeof(status) - 1] = '\0';
+    } else if (audio_rc != 0) {
+        strncpy(status, "ERRO AO INICIAR REPRODUTOR DE MUSICA", sizeof(status) - 1);
+        status[sizeof(status) - 1] = '\0';
+    }
 
     register_sysutil_callback();
     rsx_renderer_draw_chat(&g_chat, status);
@@ -184,10 +195,15 @@ int main(void)
             } else if (pressed & PS3AI_BTN_DOWN) {
                 settings_selected = (settings_selected + 1) % 8;
             } else if (settings_selected == 7 && (pressed & PS3AI_BTN_CONFIRM)) {
-                if (audio_player_set_settings(&music_settings) == 0)
-                    strncpy(status, "CONFIGURACOES SALVAS", sizeof(status) - 1);
-                else
-                    strncpy(status, "ERRO AO SALVAR CONFIGURACOES", sizeof(status) - 1);
+                {
+                    int save_rc = audio_player_set_settings(&music_settings);
+                    if (save_rc == 0)
+                        strncpy(status, "CONFIGURACOES SALVAS", sizeof(status) - 1);
+                    else if (save_rc == -2)
+                        strncpy(status, "ERRO: NAO FOI POSSIVEL ABRIR O ARQUIVO", sizeof(status) - 1);
+                    else
+                        strncpy(status, "ERRO AO GRAVAR CONFIGURACOES", sizeof(status) - 1);
+                }
             } else if (pressed & (PS3AI_BTN_LEFT | PS3AI_BTN_RIGHT | PS3AI_BTN_CONFIRM)) {
                 int direction = (pressed & PS3AI_BTN_LEFT) ? -1 : 1;
                 change_music_setting(&music_settings, settings_selected, direction);
