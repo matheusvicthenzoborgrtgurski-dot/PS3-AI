@@ -279,7 +279,7 @@ int main(void)
                     g_mouse.y < row_top + 9 * row_h) {
                     u32 row = (u32)((g_mouse.y - row_top) / row_h);
                     settings_selected = row;
-                    if (row == 7) {
+                    if (row == 8) {
                         int save_rc = audio_player_set_settings(&music_settings);
                         strncpy(status, save_rc == 0 ? "CONFIGURACOES SALVAS" :
                                 "ERRO AO SALVAR CONFIGURACOES", sizeof(status) - 1);
