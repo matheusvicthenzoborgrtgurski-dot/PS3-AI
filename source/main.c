@@ -21,6 +21,11 @@ static ps3ai_mouse_state g_mouse;
 static void change_music_setting(ps3ai_music_settings *settings, u32 row, int direction)
 {
     if (!settings) return;
+    if (row == 8) {
+        settings->voice_enabled = !settings->voice_enabled;
+        bridge_client_set_voice_enabled(settings->voice_enabled);
+        return;
+    }
     if (row == 0) {
         settings->master_enabled = !settings->master_enabled;
     } else if (row >= 1 && row <= 3) {
@@ -123,6 +128,7 @@ int main(void)
 
     chat_init(&g_chat);
     audio_player_get_settings(&music_settings);
+    bridge_client_set_voice_enabled(music_settings.voice_enabled);
     memset(&g_mouse, 0, sizeof(g_mouse));
 
     rc = rsx_renderer_init();
@@ -192,10 +198,10 @@ int main(void)
             if (pressed & (PS3AI_BTN_BACK | PS3AI_BTN_START)) {
                 settings_open = 0;
             } else if (pressed & PS3AI_BTN_UP) {
-                settings_selected = (settings_selected + 7) % 8;
+                settings_selected = (settings_selected + 8) % 9;
             } else if (pressed & PS3AI_BTN_DOWN) {
-                settings_selected = (settings_selected + 1) % 8;
-            } else if (settings_selected == 7 && (pressed & PS3AI_BTN_CONFIRM)) {
+                settings_selected = (settings_selected + 1) % 9;
+            } else if (settings_selected == 8 && (pressed & PS3AI_BTN_CONFIRM)) {
                 {
                     int save_rc = audio_player_set_settings(&music_settings);
                     if (save_rc == 0)
@@ -234,7 +240,7 @@ int main(void)
                 if (key_actions & PS3AI_KB_DOWN)
                     settings_selected = (settings_selected + 1) % 8;
                 if (key_actions & (PS3AI_KB_LEFT | PS3AI_KB_RIGHT | PS3AI_KB_CONFIRM)) {
-                    if (settings_selected == 7 && (key_actions & PS3AI_KB_CONFIRM)) {
+                    if (settings_selected == 8 && (key_actions & PS3AI_KB_CONFIRM)) {
                         int save_rc = audio_player_set_settings(&music_settings);
                         strncpy(status, save_rc == 0 ? "CONFIGURACOES SALVAS" :
                                 "ERRO AO SALVAR CONFIGURACOES", sizeof(status) - 1);
@@ -262,7 +268,7 @@ int main(void)
                 rsx_renderer_width(), rsx_renderer_height());
 
             if (settings_open && (g_mouse.pressed & 0x01u) != 0) {
-                s32 scale = rsx_renderer_width() >= 1200 ? 2 : 1;
+                s32 scale = (rsx_renderer_width() >= 1600 && rsx_renderer_height() >= 900) ? 2 : 1;
                 s32 margin = 34 * scale;
                 s32 header_h = 72 * scale;
                 s32 row_h = 44 * scale;
@@ -270,7 +276,7 @@ int main(void)
                 if (g_mouse.x >= margin + 10 * scale &&
                     g_mouse.x < (s32)rsx_renderer_width() - margin - 10 * scale &&
                     g_mouse.y >= row_top &&
-                    g_mouse.y < row_top + 8 * row_h) {
+                    g_mouse.y < row_top + 9 * row_h) {
                     u32 row = (u32)((g_mouse.y - row_top) / row_h);
                     settings_selected = row;
                     if (row == 7) {
